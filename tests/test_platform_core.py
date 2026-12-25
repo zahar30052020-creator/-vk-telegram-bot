@@ -342,6 +342,41 @@ class PlatformCoreTests(unittest.TestCase):
         self.assertIn("Поиск соискателей".encode("utf-8"), response.data)
         self.assertIn("Пригласить".encode("utf-8"), response.data)
 
+
+    def test_candidate_matching_ranks_city_and_skill_overlap(self):
+        platform_core.save_candidate(781001, "Иван", "Саранск", 50000, "погрузчик, склад", "2 года склад")
+        employer = platform_core.get_or_create_user("telegram", 781002, "employer")
+        with platform_core.connect() as conn:
+            conn.execute(
+                "INSERT INTO employer_profiles(user_id, company_name, contact_name, verification_status) VALUES (?, ?, ?, 'verified')",
+                (employer["id"], "Склад", "HR")
+            )
+            eid = conn.execute("SELECT id FROM employer_profiles WHERE user_id=?", (employer["id"],)).fetchone()["id"]
+            conn.execute(
+                "INSERT INTO vacancies(employer_id,title,description,city,salary_min,salary_max,status) VALUES (?,?,?,?,?,?, 'active')",
+                (eid, "Кладовщик", "Работа на складе, погрузчик", "Саранск", 50000, 70000)
+            )
+        matches = platform_core.match_vacancies_for_candidate(781001)
+        self.assertEqual(len(matches), 1)
+        self.assertGreaterEqual(matches[0]["match_score"], 6)
+        self.assertIn("ваш город", matches[0]["match_reasons"])
+
+    def test_employer_matching_requires_verified_account_and_candidate_opt_in(self):
+        platform_core.save_candidate(781003, "Анна", "Саранск", 40000, "касса, торговля", "продавец")
+        employer = platform_core.get_or_create_user("telegram", 781004, "employer")
+        with platform_core.connect() as conn:
+            cur = conn.execute(
+                "INSERT INTO employer_profiles(user_id, company_name, contact_name, verification_status) VALUES (?, ?, ?, 'pending') RETURNING id",
+                (employer["id"], "Магазин", "HR")
+            )
+            eid = cur.fetchone()["id"]
+            conn.execute(
+                "INSERT INTO vacancies(employer_id,title,description,city,status) VALUES (?,?,?,?, 'active')",
+                (eid, "Продавец", "касса и торговля", "Саранск")
+            )
+        with self.assertRaises(ValueError):
+            platform_core.match_candidates_for_employer(781004)
+
     def test_web_employer_can_search_only_opted_in_candidate_profiles(self):
         candidate = platform_core.create_web_account(
             "visible-candidate@example.com", "StrongPassword123", "candidate",
