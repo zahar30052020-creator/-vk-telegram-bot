@@ -14,7 +14,10 @@ from flask import Flask, request, redirect, session
 from html.parser import HTMLParser
 from urllib.parse import urlencode, urlparse, parse_qs, unquote
 
+from platform_core import platform_bp, init_platform_db, list_active_vacancies
+
 app = Flask(__name__)
+app.register_blueprint(platform_bp)
 app.secret_key = os.environ.get("APP_SECRET", secrets.token_hex(32))
 
 TOKEN = os.environ.get("BOT_TOKEN")
@@ -753,7 +756,22 @@ def webhook():
         import_vk_csv(chat_id, document.get("file_id"))
         return "ok", 200
 
-    if command.startswith("/start"):
+    if command.startswith("/jobs"):
+        city = command[len("/jobs"):].strip()
+        items = list_active_vacancies(city=city, limit=10)
+        if not items:
+            send(chat_id, "Пока нет опубликованных вакансий. Каталог пополняется.")
+        else:
+            for item in items:
+                salary = ""
+                if item.get("salary_min") or item.get("salary_max"):
+                    salary = f"\nЗарплата: {item.get('salary_min') or 'не указана'}–{item.get('salary_max') or 'не указана'}"
+                send(chat_id, f"{item['title']}\n{item.get('city') or 'Регион не указан'}{salary}\nID вакансии: {item['id']}")
+
+    elif command.startswith("/platform"):
+        send(chat_id, "Платформа «Работа рядом» подключена.\nКаталог вакансий: /jobs\nПроверка сервиса: /platform/health")
+
+    elif command.startswith("/start"):
         send(
             chat_id,
             "Бот для поиска VK-сообществ по России.\n\n"
@@ -865,6 +883,7 @@ def webhook():
 
 if __name__ == "__main__":
     db().close()
+    init_platform_db()
 
     app.run(
         host="0.0.0.0",
