@@ -180,3 +180,5 @@ body.auth-page .registration-card .profession-picker .profession-option.is-activ
 .passport-item.is-good span{color:#344054}
 .passport-note{margin:12px 0 0;line-height:1.45}
 @media(max-width:560px){.vacancy-passport{padding:14px}.vacancy-passport-grid{grid-template-columns:1fr}.vacancy-passport-head{align-items:flex-start;flex-direction:column;gap:3px}}
+
+.brand-link{display:inline-flex;align-items:center;gap:9px;color:#20242C;font-weight:850;letter-spacing:-.35px}.brand-link:hover{color:#B42318}.brand-link .brand-mark{width:34px;height:34px;display:block;flex:none}.auth-brand-mark{width:36px;height:36px;display:block;flex:none;border-radius:0;background:transparent;object-fit:contain}
