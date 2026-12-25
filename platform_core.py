@@ -178,6 +178,20 @@ def search_candidate_professions(query="", limit=12):
     return combined
 
 
+def is_valid_candidate_profession(title):
+    title = (title or "").strip()[:180]
+    if title in CANDIDATE_PROFESSIONS:
+        return True
+    if not title:
+        return False
+    with connect() as conn:
+        row = conn.execute(
+            "SELECT 1 FROM vacancies WHERE status='active' AND LOWER(title)=LOWER(?) LIMIT 1",
+            (title,),
+        ).fetchone()
+    return bool(row)
+
+
 CANDIDATE_PROFESSION_AREAS = (
     "Автомобильный бизнес",
     "Административный персонал",
@@ -648,7 +662,7 @@ def create_web_account(email, password, role, display_name="", city="", company_
     if role not in {"candidate", "employer"}:
         raise ValueError("Выберите тип аккаунта.")
     desired_position = (desired_position or "").strip()
-    if role == "candidate" and desired_position not in CANDIDATE_PROFESSIONS:
+    if role == "candidate" and not is_valid_candidate_profession(desired_position):
         raise ValueError("Выберите профессию из предложенного списка.")
     user = get_or_create_user("web", email, role)
     with connect() as conn:
@@ -749,8 +763,14 @@ def update_web_candidate_profile(user_id, display_name, city, salary_min, skills
     if salary_min is not None and (int(salary_min) < 0 or int(salary_min) > 100000000):
         raise ValueError("Проверьте желаемую зарплату.")
     desired_position = (desired_position or "").strip()[:180]
-    if desired_position and desired_position not in CANDIDATE_PROFESSIONS:
-        raise ValueError("Выберите профессию из предложенного списка.")
+    if desired_position and not is_valid_candidate_profession(desired_position):
+        with connect() as conn:
+            existing = conn.execute(
+                "SELECT desired_position FROM candidate_resume_details WHERE user_id=?",
+                (int(user_id),),
+            ).fetchone()
+        if not existing or existing["desired_position"] != desired_position:
+            raise ValueError("Выберите профессию из предложенного списка.")
     profession_area = (profession_area or "").strip()
     specialization = (specialization or "").strip()[:250]
     if profession_area and profession_area not in CANDIDATE_PROFESSION_AREAS:
