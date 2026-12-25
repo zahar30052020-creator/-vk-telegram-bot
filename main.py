@@ -29,7 +29,8 @@ from platform_core import (platform_bp, init_platform_db, list_active_vacancies,
     create_web_account, authenticate_web_account, web_account,
     update_web_candidate_profile, apply_web_user, toggle_saved_vacancy,
     web_candidate_dashboard, create_web_vacancy, web_employer_dashboard,
-    web_update_application_status, get_active_vacancy, withdraw_web_application,\n    send_application_message, get_application_messages)
+    web_update_application_status, get_active_vacancy, withdraw_web_application,
+    send_application_message, get_application_messages)
 
 app = Flask(__name__)
 app.register_blueprint(platform_bp)
