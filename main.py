@@ -848,10 +848,10 @@ def web_register():
                 session["csrf_token"] = secrets.token_urlsafe(32)
                 if role == "employer":
                     message = (
-                        "НОВАЯ ЗАЯВКА РАБОТОДАТЕЛЯ С САЙТА\\n"
-                        f"Компания: {request.form.get('company_name', '')}\\n"
-                        f"Контакт: {request.form.get('contact_name', '')}\\n"
-                        f"Email: {request.form.get('email', '')}\\n"
+                        "НОВАЯ ЗАЯВКА РАБОТОДАТЕЛЯ С САЙТА\n"
+                        f"Компания: {request.form.get('company_name', '')}\n"
+                        f"Контакт: {request.form.get('contact_name', '')}\n"
+                        f"Email: {request.form.get('email', '')}\n"
                         "Проверка: администратор получит заявку в Telegram; очередь командой /employerqueue."
                     )
                     for admin_id in os.environ.get("ADMIN_TELEGRAM_IDS", "").split(","):
@@ -1542,12 +1542,12 @@ def webhook():
                 chunks = []
                 for item in reports:
                     chunks.append(
-                        f"Жалоба #{item['id']} · вакансия #{item['vacancy_id']}\\n"
-                        f"{item['title']} — {item['city']}\\n"
-                        f"Причина: {item['reason']}\\nКомментарий: {item['details'] or 'нет'}\\n"
+                        f"Жалоба #{item['id']} · вакансия #{item['vacancy_id']}\n"
+                        f"{item['title']} — {item['city']}\n"
+                        f"Причина: {item['reason']}\nКомментарий: {item['details'] or 'нет'}\n"
                         f"/reportdone {item['id']} · /reportdismiss {item['id']} · /reportremove {item['id']}"
                     )
-                send(chat_id, "\\n\\n".join(chunks)[:3900])
+                send(chat_id, "\n\n".join(chunks)[:3900])
     elif command.startswith("/reportdone") or command.startswith("/reportdismiss") or command.startswith("/reportremove"):
         if not is_admin:
             send(chat_id, "Команда доступна только администратору.")
