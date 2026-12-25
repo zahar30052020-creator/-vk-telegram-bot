@@ -31,7 +31,7 @@ from platform_core import (platform_bp, init_platform_db, list_active_vacancies,
     web_candidate_dashboard, create_web_vacancy, web_employer_dashboard,
     web_update_application_status, get_active_vacancy, withdraw_web_application,
     send_application_message, get_application_messages, web_update_vacancy_status,
-    confirm_vacancy_freshness, report_vacancy, list_vacancy_reports, resolve_vacancy_report, get_user_notifications, save_search, list_saved_searches, delete_saved_search, search_web_visible_candidates, create_candidate_invitation, respond_to_candidate_invitation)
+    confirm_vacancy_freshness, report_vacancy, list_vacancy_reports, resolve_vacancy_report, get_user_notifications, save_search, list_saved_searches, delete_saved_search, search_web_visible_candidates, create_candidate_invitation, respond_to_candidate_invitation, get_web_vacancy_for_edit, update_web_vacancy_details)
 
 app = Flask(__name__)
 app.register_blueprint(platform_bp)
@@ -1080,6 +1080,53 @@ def application_message_thread(application_id):
     return render_template(
         "messages.html", account=account, thread=thread, error=error,
         csrf_token=csrf_token()
+    )
+
+
+
+@app.route("/employer/vacancy/<int:vacancy_id>/edit", methods=["GET", "POST"])
+def web_edit_vacancy(vacancy_id):
+    account = current_web_account()
+    if not account:
+        return redirect("/signin", code=303)
+    if account["role"] != "employer":
+        return redirect("/candidate", code=303)
+    error = ""
+    notice = ""
+    try:
+        vacancy = get_web_vacancy_for_edit(account["user_id"], vacancy_id)
+    except ValueError:
+        return render_template("not_found.html"), 404
+    if request.method == "POST":
+        if not valid_csrf():
+            return "Форма устарела. Обновите страницу и попробуйте снова.", 400
+        raw_min = request.form.get("salary_min", "").strip()
+        raw_max = request.form.get("salary_max", "").strip()
+        try:
+            update_web_vacancy_details(
+                account["user_id"], vacancy_id,
+                request.form.get("title", ""), request.form.get("city", ""),
+                request.form.get("description", ""),
+                int(raw_min) if raw_min else None,
+                int(raw_max) if raw_max else None,
+                request.form.get("schedule", ""),
+                request.form.get("employment_type", "")
+            )
+            return redirect("/employer?updated=1", code=303)
+        except (ValueError, TypeError) as exc:
+            error = str(exc) or "Проверьте введённые данные."
+            vacancy.update({
+                "title": request.form.get("title", ""),
+                "city": request.form.get("city", ""),
+                "description": request.form.get("description", ""),
+                "salary_min": raw_min,
+                "salary_max": raw_max,
+                "schedule": request.form.get("schedule", ""),
+                "employment_type": request.form.get("employment_type", "")
+            })
+    return render_template(
+        "vacancy_edit.html", account=account, vacancy=vacancy,
+        error=error, notice=notice, csrf_token=csrf_token()
     )
 
 
