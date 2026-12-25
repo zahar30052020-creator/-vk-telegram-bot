@@ -1706,3 +1706,14 @@ def match_candidates_for_employer(channel_user_id, city="", limit=10):
     return ranked[:max(1, min(int(limit), 20))]
 
 
+
+def telegram_matching_role(channel_user_id):
+    user = get_or_create_user("telegram", channel_user_id, "candidate")
+    with connect() as conn:
+        if conn.execute("SELECT 1 FROM employer_profiles WHERE user_id=?", (user["id"],)).fetchone():
+            return "employer"
+        if conn.execute("SELECT 1 FROM candidate_profiles WHERE user_id=?", (user["id"],)).fetchone():
+            return "candidate"
+    return None
+
+
