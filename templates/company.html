@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="description" content="Отзывы сотрудников и кандидатов о работодателе {{ data.employer.company_name|e }}. Условия работы, собеседования и ответы компании.">
-<title>{{ data.employer.company_name|e }} — отзывы о работодателе | Работа рядом</title>
+<title>{{ data.employer.company_name|e }} — отзывы о работодателе | Джоби</title>
 <link rel="stylesheet" href="/static/portal.css?v=20261225-profession-white-6">
 <style>
 .company-rating{display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin:14px 0}
@@ -20,7 +20,7 @@
 </style>
 </head>
 <body>
-<header><a href="/">Работа рядом</a><nav>{% if account %}<a href="/account">Мой кабинет</a>{% else %}<a href="/signin">Войти</a>{% endif %}</nav></header>
+<header><a class="brand-link" href="/"><img class="brand-mark" src="/static/brand-mark.svg" alt="">Джоби</a><nav>{% if account %}<a href="/account">Мой кабинет</a>{% else %}<a href="/signin">Войти</a>{% endif %}</nav></header>
 <main class="narrow">
 <p><a href="/">← К вакансиям</a></p>
 <section class="card">
