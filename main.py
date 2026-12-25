@@ -365,7 +365,7 @@ def public_web_group_search(query):
             "https://www.bing.com/search",
             params={"format": "rss", "q": search_query},
             headers=headers,
-            timeout=10
+            timeout=5
         )
         response.raise_for_status()
         import xml.etree.ElementTree as ET
@@ -386,7 +386,7 @@ def public_web_group_search(query):
             "https://html.duckduckgo.com/html/",
             params={"q": search_query},
             headers=headers,
-            timeout=8
+            timeout=5
         )
         response.raise_for_status()
         parser = SearchResultParser()
@@ -421,6 +421,7 @@ def send_public_web_results(chat_id, terms):
     seen = set()
 
     for number, query in enumerate(terms, start=1):
+        send(chat_id, f"Открытый поиск: запрос {number}/{len(terms)} — {query}")
         try:
             for url in public_web_group_search(query):
                 if url not in seen:
@@ -429,12 +430,11 @@ def send_public_web_results(chat_id, terms):
                 if len(links) >= 30:
                     break
         except Exception as error:
-            send(chat_id, f"Открытый поиск {number}/{len(terms)}: поисковик не ответил на запрос «{query}».")
-        
+            send(chat_id, f"Запрос {number}/{len(terms)} не дал ссылок: {str(error)[:220]}")
+
+        send(chat_id, f"Готово: {number}/{len(terms)}. Найдено ссылок: {len(links)}")
         if len(links) >= 30:
             break
-        if number % 3 == 0 or number == len(terms):
-            send(chat_id, f"Открытый поиск: обработано {number}/{len(terms)} запросов, найдено ссылок: {len(links)}")
         time.sleep(0.2)
 
     if not links:
