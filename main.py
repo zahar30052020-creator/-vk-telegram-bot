@@ -2374,7 +2374,7 @@ def configure_telegram_profile():
         pass
 
 
-def configure_telegram_profile()\nconfigure_telegram_commands():
+def configure_telegram_commands():
     if not TOKEN:
         return
     commands = [
