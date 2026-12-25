@@ -13,6 +13,7 @@ import secrets
 import hmac
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from urllib.parse import urlparse
 import psycopg2
 from psycopg2.extras import RealDictCursor
 from flask import Blueprint, jsonify, request
@@ -126,6 +127,20 @@ def init_platform_db():
         );
         CREATE INDEX IF NOT EXISTS idx_ad_inquiries_status
             ON ad_inquiries(status, created_at);
+        CREATE TABLE IF NOT EXISTS ad_campaigns (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id INTEGER NOT NULL REFERENCES platform_users(id) ON DELETE CASCADE,
+            company_name TEXT NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL DEFAULT '',
+            destination_url TEXT NOT NULL,
+            placement TEXT NOT NULL CHECK(placement IN ('website_banner','website_sidebar','telegram_post')),
+            budget TEXT NOT NULL DEFAULT '',
+            status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','approved','rejected','paused')),
+            admin_note TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        );
+        CREATE INDEX IF NOT EXISTS idx_ad_campaigns_user ON ad_campaigns(user_id, created_at);
+        CREATE INDEX IF NOT EXISTS idx_ad_campaigns_status ON ad_campaigns(status, created_at);
         CREATE TABLE IF NOT EXISTS candidate_profiles (
             user_id INTEGER PRIMARY KEY REFERENCES platform_users(id) ON DELETE CASCADE,
             display_name TEXT NOT NULL DEFAULT '',
@@ -286,6 +301,72 @@ def create_ad_inquiry(company_name, contact_name, contact_method, placement, bud
             (company_name, contact_name, contact_method, placement, budget, message),
         )
         return cur.fetchone()["id"]
+
+
+def create_ad_campaign(user_id, company_name, title, body, destination_url, placement, budget=""):
+    company_name = (company_name or "").strip()[:180]
+    title = (title or "").strip()[:100]
+    body = (body or "").strip()[:500]
+    destination_url = (destination_url or "").strip()[:500]
+    placement = (placement or "").strip()[:40]
+    budget = (budget or "").strip()[:120]
+    parsed = urlparse(destination_url)
+    if not company_name or not title or not destination_url or parsed.scheme not in {"http", "https"} or not parsed.netloc:
+        raise ValueError("Укажите компанию, заголовок и корректную ссылку с https:// или http://.")
+    if placement not in {"website_banner", "website_sidebar", "telegram_post"}:
+        raise ValueError("Выберите доступный формат размещения.")
+    with connect() as conn:
+        account = conn.execute("SELECT id FROM platform_users WHERE id=? AND channel='web'", (int(user_id),)).fetchone()
+        if not account:
+            raise ValueError("Войдите в аккаунт сайта.")
+        cur = conn.execute(
+            """INSERT INTO ad_campaigns (user_id, company_name, title, body, destination_url, placement, budget)
+               VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING id""",
+            (int(user_id), company_name, title, body, destination_url, placement, budget),
+        )
+        return cur.fetchone()["id"]
+
+
+def list_ad_campaigns(user_id):
+    with connect() as conn:
+        rows = conn.execute(
+            """SELECT id, company_name, title, body, destination_url, placement, budget, status, admin_note, created_at
+               FROM ad_campaigns WHERE user_id=? ORDER BY created_at DESC, id DESC""",
+            (int(user_id),),
+        ).fetchall()
+    return [dict(row) for row in rows]
+
+
+def list_pending_ad_campaigns(limit=30):
+    with connect() as conn:
+        rows = conn.execute(
+            """SELECT id, company_name, title, body, destination_url, placement, budget
+               FROM ad_campaigns WHERE status='pending' ORDER BY created_at ASC, id ASC LIMIT ?""",
+            (max(1, min(int(limit), 100)),),
+        ).fetchall()
+    return [dict(row) for row in rows]
+
+
+def moderate_ad_campaign(campaign_id, decision):
+    if decision not in {"approved", "rejected"}:
+        raise ValueError("Некорректное решение модерации.")
+    with connect() as conn:
+        cur = conn.execute(
+            """UPDATE ad_campaigns SET status=?, updated_at=CURRENT_TIMESTAMP
+               WHERE id=? AND status='pending'""", (decision, int(campaign_id))
+        )
+        if cur.rowcount != 1:
+            raise ValueError("Заявка не найдена или уже обработана.")
+
+
+def set_ad_campaign_status(user_id, campaign_id):
+    with connect() as conn:
+        cur = conn.execute(
+            """UPDATE ad_campaigns SET status='paused', updated_at=CURRENT_TIMESTAMP
+               WHERE id=? AND user_id=? AND status='approved'""", (int(campaign_id), int(user_id))
+        )
+        if cur.rowcount != 1:
+            raise ValueError("Активное размещение не найдено.")
 
 
 def get_or_create_user(channel, channel_user_id, role="candidate"):
