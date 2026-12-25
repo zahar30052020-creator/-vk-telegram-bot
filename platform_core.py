@@ -191,6 +191,18 @@ def init_platform_db():
         );
         CREATE INDEX IF NOT EXISTS idx_application_messages_thread
             ON application_messages(application_id, created_at);
+        CREATE TABLE IF NOT EXISTS user_notifications (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id INTEGER NOT NULL REFERENCES platform_users(id) ON DELETE CASCADE,
+            notification_type TEXT NOT NULL,
+            title TEXT NOT NULL,
+            body TEXT NOT NULL DEFAULT '',
+            target_url TEXT NOT NULL DEFAULT '/account',
+            read_at TEXT,
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        );
+        CREATE INDEX IF NOT EXISTS idx_user_notifications_unread
+            ON user_notifications(user_id, read_at, created_at);
         CREATE TABLE IF NOT EXISTS moderation_events (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             actor_user_id INTEGER REFERENCES platform_users(id) ON DELETE SET NULL,
@@ -346,6 +358,37 @@ def update_web_candidate_profile(user_id, display_name, city, salary_min, skills
         )
 
 
+def _create_notification(conn, user_id, notification_type, title, body="", target_url="/account"):
+    if not user_id:
+        return
+    conn.execute(
+        """INSERT INTO user_notifications(user_id, notification_type, title, body, target_url)
+           VALUES (?, ?, ?, ?, ?)""",
+        (int(user_id), notification_type[:40], title[:180], body[:500], target_url[:300]),
+    )
+
+
+def get_user_notifications(user_id, mark_read=False, limit=50):
+    limit = max(1, min(int(limit), 100))
+    with connect() as conn:
+        rows = conn.execute(
+            """SELECT id, notification_type, title, body, target_url, read_at, created_at
+               FROM user_notifications WHERE user_id=?
+               ORDER BY created_at DESC, id DESC LIMIT ?""",
+            (int(user_id), limit),
+        ).fetchall()
+        unread = conn.execute(
+            "SELECT COUNT(*) AS count FROM user_notifications WHERE user_id=? AND read_at IS NULL",
+            (int(user_id),),
+        ).fetchone()["count"]
+        if mark_read:
+            conn.execute(
+                "UPDATE user_notifications SET read_at=CURRENT_TIMESTAMP WHERE user_id=? AND read_at IS NULL",
+                (int(user_id),),
+            )
+    return {"items": [dict(row) for row in rows], "unread_count": int(unread)}
+
+
 def apply_web_user(user_id, vacancy_id, message=""):
     with connect() as conn:
         candidate = conn.execute(
@@ -355,7 +398,9 @@ def apply_web_user(user_id, vacancy_id, message=""):
         if not candidate:
             raise ValueError("Сначала заполните анкету.")
         vacancy = conn.execute(
-            "SELECT status FROM vacancies WHERE id=?",
+            """SELECT v.status, v.title, e.user_id AS employer_user_id
+               FROM vacancies v LEFT JOIN employer_profiles e ON e.id=v.employer_id
+               WHERE v.id=?""",
             (int(vacancy_id),),
         ).fetchone()
         if not vacancy or vacancy["status"] != "active":
@@ -368,7 +413,13 @@ def apply_web_user(user_id, vacancy_id, message=""):
             )
         except (sqlite3.IntegrityError, psycopg2.IntegrityError):
             raise ValueError("Вы уже откликались на эту вакансию.")
-        return cur.fetchone()["id"]
+        application_id = cur.fetchone()["id"]
+        _create_notification(
+            conn, vacancy["employer_user_id"], "application",
+            "Новый отклик", f"На вакансию «{vacancy['title']}» поступил отклик.",
+            f"/application/{application_id}/messages"
+        )
+        return application_id
 
 
 def toggle_saved_vacancy(user_id, vacancy_id):
@@ -421,13 +472,24 @@ def send_application_message(user_id, application_id, body):
     if len(body) > 2000:
         raise ValueError("Сообщение не должно превышать 2000 символов.")
     with connect() as conn:
-        _application_participants(conn, user_id, application_id)
+        application = _application_participants(conn, user_id, application_id)
         cur = conn.execute(
             """INSERT INTO application_messages(application_id, sender_user_id, body)
                VALUES (?, ?, ?) RETURNING id""",
             (int(application_id), int(user_id), body),
         )
-        return cur.fetchone()["id"]
+        message_id = cur.fetchone()["id"]
+        recipient_id = (
+            application["employer_user_id"]
+            if int(user_id) == int(application["candidate_user_id"])
+            else application["candidate_user_id"]
+        )
+        _create_notification(
+            conn, recipient_id, "message", "Новое сообщение",
+            f"Новое сообщение по вакансии «{application['title']}».",
+            f"/application/{application_id}/messages"
+        )
+        return message_id
 
 
 def get_application_messages(user_id, application_id):
@@ -607,7 +669,8 @@ def web_update_application_status(user_id, application_id, status):
         raise ValueError("Недопустимый статус.")
     with connect() as conn:
         row = conn.execute(
-            """SELECT a.id FROM applications a JOIN vacancies v ON v.id=a.vacancy_id
+            """SELECT a.id, a.candidate_user_id, v.title
+               FROM applications a JOIN vacancies v ON v.id=a.vacancy_id
                JOIN employer_profiles e ON e.id=v.employer_id
                WHERE a.id=? AND e.user_id=?""",
             (int(application_id), int(user_id)),
@@ -615,6 +678,17 @@ def web_update_application_status(user_id, application_id, status):
         if not row:
             raise ValueError("Отклик не найден.")
         conn.execute("UPDATE applications SET status=? WHERE id=?", (status, int(application_id)))
+        labels = {
+            "viewed": "Работодатель просмотрел отклик",
+            "interview": "Вас пригласили на собеседование",
+            "rejected": "Работодатель отказал",
+            "hired": "Вас приняли на работу",
+        }
+        _create_notification(
+            conn, row["candidate_user_id"], "application_status", labels[status],
+            f"Статус отклика на вакансию «{row['title']}» изменён.",
+            f"/candidate"
+        )
 
 
 def save_candidate(channel_user_id, name, city, salary_min=None, skills="", experience=""):
