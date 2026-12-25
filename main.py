@@ -1033,6 +1033,34 @@ def webhook():
     return "ok", 200
 
 
+def configure_telegram_commands():
+    if not TOKEN:
+        return
+    commands = [
+        {"command": "start", "description": "Главное меню"},
+        {"command": "jobs", "description": "Найти опубликованные вакансии"},
+        {"command": "candidate", "description": "Создать анкету соискателя"},
+        {"command": "employer", "description": "Зарегистрировать работодателя"},
+        {"command": "newvacancy", "description": "Подать вакансию на проверку"},
+        {"command": "apply", "description": "Откликнуться на вакансию"},
+        {"command": "applications", "description": "Отклики работодателю"},
+        {"command": "myapplications", "description": "Мои отклики"},
+        {"command": "status", "description": "Обновить статус отклика"},
+        {"command": "myid", "description": "Показать Telegram ID"},
+        {"command": "deletecandidate", "description": "Удалить анкету соискателя"},
+        {"command": "platform", "description": "О платформе"},
+        {"command": "login", "description": "Подключить VK"},
+        {"command": "search", "description": "Поиск VK-сообществ"},
+    ]
+    try:
+        requests.post(f"{API}/setMyCommands", json={"commands": commands}, timeout=15).raise_for_status()
+    except Exception:
+        pass
+
+
+configure_telegram_commands()
+
+
 def configure_telegram_webhook():
     public_url = os.environ.get("WEBHOOK_PUBLIC_URL", "").strip()
     secret = os.environ.get("TELEGRAM_WEBHOOK_SECRET", "")
