@@ -54,7 +54,7 @@
       if (!vacancies) return;
       vacancies.replaceChildren();
       const heading = document.createElement("b");
-      heading.textContent = "Вакансии по выбранной профессии";
+      heading.textContent = "Вакансии по запросу: " + selectedTitle;
       vacancies.appendChild(heading);
       if (!items.length) {
         const empty = document.createElement("p");
