@@ -97,6 +97,23 @@ class PlatformCoreTests(unittest.TestCase):
                 "SELECT 1 FROM candidate_profiles cp JOIN platform_users u ON u.id=cp.user_id WHERE u.channel_user_id='501'"
             ).fetchone())
 
+
+    def test_public_homepage_renders(self):
+        import main
+        response = main.app.test_client().get("/")
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("Работа рядом".encode("utf-8"), response.data)
+
+    def test_webhook_rejects_requests_without_secret(self):
+        import main
+        from unittest.mock import patch
+        with patch.dict(os.environ, {"TELEGRAM_WEBHOOK_SECRET": "test-secret"}):
+            response = main.app.test_client().post(
+                "/webhook",
+                json={"message": {"chat": {"id": 123}, "from": {"id": 123}, "text": "/start"}},
+            )
+        self.assertEqual(response.status_code, 403)
+
     def test_limit_is_bounded(self):
         self.assertEqual(platform_core.list_active_vacancies(limit=500), [])
 
