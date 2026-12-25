@@ -6,6 +6,7 @@ services:
     region: oregon
     buildCommand: pip install -r requirements.txt
     startCommand: gunicorn main:app
+    healthCheckPath: /platform/health
     autoDeploy: true
     envVars:
       - key: DATABASE_URL
