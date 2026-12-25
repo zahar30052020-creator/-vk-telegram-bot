@@ -1046,10 +1046,10 @@ def web_register():
         started_at = session.pop("registration_started_at", 0)
         if request.form.get("website", "").strip() or not started_at or time.time() - float(started_at) < 2:
             session["registration_started_at"] = time.time()
-            return render_template("register.html", error="Не удалось проверить отправку формы. Обновите страницу и попробуйте ещё раз.", csrf_token=csrf_token()), 400
+            return render_template("register.html", error="Не удалось проверить отправку формы. Обновите страницу и попробуйте ещё раз.", csrf_token=csrf_token(), form_data=request.form), 400
         if registration_rate_limited():
             session["registration_started_at"] = time.time()
-            return render_template("register.html", error="Слишком много попыток регистрации с этого подключения. Попробуйте позже.", csrf_token=csrf_token()), 429
+            return render_template("register.html", error="Слишком много попыток регистрации с этого подключения. Попробуйте позже.", csrf_token=csrf_token(), form_data=request.form), 429
         role = request.form.get("role", "candidate")
         password = request.form.get("password", "")
         if password != request.form.get("password_confirm", ""):
