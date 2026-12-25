@@ -114,6 +114,24 @@ class PlatformCoreTests(unittest.TestCase):
             )
         self.assertEqual(response.status_code, 403)
 
+
+    def test_vacancy_search_is_case_insensitive_and_returns_verified_company(self):
+        employer_id = platform_core.save_employer(710, "ООО Завод", "Ирина")
+        platform_core.verify_employer(999, employer_id)
+        platform_core.create_vacancy(710, "Сварщик", "Саранск", "Работа на производстве", 60000, 90000)
+        platform_core.moderate_vacancy(999, 1, "active")
+        rows = platform_core.list_active_vacancies(city="сАРАНСК", query="СВАРЩИК")
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["company_name"], "ООО Завод")
+        self.assertEqual(rows[0]["verification_status"], "verified")
+
+    def test_salary_filter_does_not_show_vacancies_without_salary(self):
+        with platform_core.connect() as conn:
+            conn.execute("INSERT INTO vacancies(title, city, status) VALUES (?, ?, 'active')", ("Курьер", "Саранск"))
+            conn.execute("INSERT INTO vacancies(title, city, salary_min, salary_max, status) VALUES (?, ?, ?, ?, 'active')", ("Водитель", "Саранск", 50000, 70000))
+        rows = platform_core.list_active_vacancies(salary_from=60000)
+        self.assertEqual([row["title"] for row in rows], ["Водитель"])
+
     def test_limit_is_bounded(self):
         self.assertEqual(platform_core.list_active_vacancies(limit=500), [])
 
