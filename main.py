@@ -2,6 +2,7 @@
 import os
 import base64
 import hashlib
+import hmac
 import secrets
 import sqlite3
 import csv
@@ -24,12 +25,22 @@ from platform_core import (platform_bp, init_platform_db, list_active_vacancies,
     set_onboarding_flow, get_onboarding_flow, clear_onboarding_flow,
     candidate_dashboard, employer_dashboard, employer_vacancies,
     set_candidate_visibility, search_visible_candidates,
-    employer_review_queue, reject_employer)
+    employer_review_queue, reject_employer,
+    create_web_account, authenticate_web_account, web_account,
+    update_web_candidate_profile, apply_web_user, toggle_saved_vacancy,
+    web_candidate_dashboard, create_web_vacancy, web_employer_dashboard,
+    web_update_application_status, get_active_vacancy)
 
 app = Flask(__name__)
 app.register_blueprint(platform_bp)
 init_platform_db()
 app.secret_key = os.environ.get("APP_SECRET", secrets.token_hex(32))
+app.config.update(
+    SESSION_COOKIE_HTTPONLY=True,
+    SESSION_COOKIE_SECURE=True,
+    SESSION_COOKIE_SAMESITE="Lax",
+    PERMANENT_SESSION_LIFETIME=60 * 60 * 24 * 14,
+)
 
 TOKEN = os.environ.get("BOT_TOKEN")
 API = f"https://api.telegram.org/bot{TOKEN}"
@@ -763,6 +774,243 @@ def home():
     return render_template(
         "index.html", vacancies=vacancies, city=city,
         query=query, salary_from=salary_from
+    )
+
+
+def csrf_token():
+    token = session.get("csrf_token")
+    if not token:
+        token = secrets.token_urlsafe(32)
+        session["csrf_token"] = token
+    return token
+
+
+def valid_csrf():
+    supplied = request.form.get("csrf_token", "")
+    expected = session.get("csrf_token", "")
+    return bool(supplied and expected and hmac.compare_digest(supplied, expected))
+
+
+def current_web_account():
+    user_id = session.get("web_user_id")
+    if not user_id:
+        return None
+    account = web_account(user_id)
+    if not account:
+        session.clear()
+        return None
+    return account
+
+
+def status_text(status):
+    return {
+        "new": "Ожидает рассмотрения",
+        "viewed": "Работодатель просмотрел",
+        "interview": "Приглашение на собеседование",
+        "rejected": "Отказ",
+        "hired": "Принят на работу",
+        "withdrawn": "Отклик отозван",
+        "active": "Опубликована",
+        "pending": "На проверке",
+        "paused": "Приостановлена",
+        "closed": "Закрыта",
+        "rejected": "Отклонена",
+    }.get(status, "Статус уточняется")
+
+
+@app.route("/register", methods=["GET", "POST"])
+def web_register():
+    error = ""
+    if request.method == "POST":
+        if not valid_csrf():
+            return "Форма устарела. Обновите страницу и попробуйте снова.", 400
+        role = request.form.get("role", "candidate")
+        password = request.form.get("password", "")
+        if password != request.form.get("password_confirm", ""):
+            error = "Пароли не совпадают."
+        else:
+            try:
+                account = create_web_account(
+                    request.form.get("email", ""),
+                    password,
+                    role,
+                    display_name=request.form.get("display_name", ""),
+                    city=request.form.get("city", ""),
+                    company_name=request.form.get("company_name", ""),
+                    contact_name=request.form.get("contact_name", ""),
+                )
+                session.clear()
+                session["web_user_id"] = account["user_id"]
+                session["web_role"] = account["role"]
+                session.permanent = True
+                session["csrf_token"] = secrets.token_urlsafe(32)
+                if role == "employer":
+                    message = (
+                        "НОВАЯ ЗАЯВКА РАБОТОДАТЕЛЯ С САЙТА\\n"
+                        f"Компания: {request.form.get('company_name', '')}\\n"
+                        f"Контакт: {request.form.get('contact_name', '')}\\n"
+                        f"Email: {request.form.get('email', '')}\\n"
+                        "Проверка: открыть /employer в кабинете администратора Telegram и выполнить /employerqueue."
+                    )
+                    for admin_id in os.environ.get("ADMIN_TELEGRAM_IDS", "").split(","):
+                        if admin_id.strip():
+                            try:
+                                send(admin_id.strip(), message)
+                            except Exception:
+                                pass
+                return redirect("/account", code=303)
+            except ValueError as exc:
+                error = str(exc)
+    return render_template("register.html", error=error, csrf_token=csrf_token())
+
+
+@app.route("/signin", methods=["GET", "POST"])
+def web_signin():
+    error = ""
+    if request.method == "POST":
+        if not valid_csrf():
+            return "Форма устарела. Обновите страницу и попробуйте снова.", 400
+        account = authenticate_web_account(
+            request.form.get("email", ""), request.form.get("password", "")
+        )
+        if account:
+            session.clear()
+            session["web_user_id"] = account["user_id"]
+            session["web_role"] = account["role"]
+            session.permanent = True
+            session["csrf_token"] = secrets.token_urlsafe(32)
+            return redirect("/account", code=303)
+        error = "Не удалось войти. Проверьте почту и пароль."
+    return render_template("signin.html", error=error, csrf_token=csrf_token())
+
+
+@app.route("/logout", methods=["POST"])
+def web_logout():
+    if not valid_csrf():
+        return "Форма устарела. Обновите страницу и попробуйте снова.", 400
+    session.clear()
+    return redirect("/", code=303)
+
+
+@app.route("/account")
+def web_account_home():
+    account = current_web_account()
+    if not account:
+        return redirect("/signin", code=303)
+    return redirect("/candidate" if account["role"] == "candidate" else "/employer", code=303)
+
+
+@app.route("/candidate", methods=["GET", "POST"])
+def web_candidate_portal():
+    account = current_web_account()
+    if not account:
+        return redirect("/signin?next=/candidate", code=303)
+    if account["role"] != "candidate":
+        return redirect("/employer", code=303)
+    error = ""
+    notice = ""
+    if request.method == "POST":
+        if not valid_csrf():
+            return "Форма устарела. Обновите страницу и попробуйте снова.", 400
+        action = request.form.get("action", "profile")
+        try:
+            if action == "profile":
+                raw_salary = request.form.get("desired_salary_min", "").strip()
+                salary = int(raw_salary) if raw_salary else None
+                update_web_candidate_profile(
+                    account["user_id"],
+                    request.form.get("display_name", ""),
+                    request.form.get("city", ""),
+                    salary,
+                    request.form.get("skills_text", ""),
+                    request.form.get("experience_text", ""),
+                    request.form.get("visibility", "private"),
+                )
+                notice = "Анкета сохранена."
+            elif action == "favorite":
+                saved = toggle_saved_vacancy(account["user_id"], int(request.form.get("vacancy_id", "0")))
+                notice = "Вакансия добавлена в избранное." if saved else "Вакансия удалена из избранного."
+        except (ValueError, TypeError) as exc:
+            error = str(exc) or "Проверьте введённые данные."
+    data = web_candidate_dashboard(account["user_id"])
+    return render_template(
+        "candidate.html", account=account, data=data, error=error,
+        notice=notice, csrf_token=csrf_token(), status_text=status_text
+    )
+
+
+@app.route("/vacancy/<int:vacancy_id>")
+def vacancy_detail(vacancy_id):
+    vacancy = get_active_vacancy(vacancy_id)
+    if not vacancy:
+        return render_template("not_found.html"), 404
+    account = current_web_account()
+    applied = False
+    saved = False
+    if account and account["role"] == "candidate":
+        data = web_candidate_dashboard(account["user_id"])
+        applied = any(item["vacancy_id"] == vacancy_id for item in data["applications"])
+        saved = any(item["id"] == vacancy_id for item in data["saved"])
+    return render_template(
+        "vacancy.html", vacancy=vacancy, account=account,
+        applied=applied, saved=saved, csrf_token=csrf_token()
+    )
+
+
+@app.route("/vacancy/<int:vacancy_id>/apply", methods=["POST"])
+def web_apply(vacancy_id):
+    account = current_web_account()
+    if not account:
+        return redirect("/signin?next=/vacancy/" + str(vacancy_id), code=303)
+    if account["role"] != "candidate":
+        return redirect("/employer", code=303)
+    if not valid_csrf():
+        return "Форма устарела. Обновите страницу и попробуйте снова.", 400
+    try:
+        apply_web_user(account["user_id"], vacancy_id, request.form.get("message", ""))
+        return redirect("/candidate?applied=1", code=303)
+    except ValueError as exc:
+        return render_template("notice.html", title="Не удалось отправить отклик", message=str(exc)), 400
+
+
+@app.route("/employer", methods=["GET", "POST"])
+def web_employer_portal():
+    account = current_web_account()
+    if not account:
+        return redirect("/signin?next=/employer", code=303)
+    if account["role"] != "employer":
+        return redirect("/candidate", code=303)
+    error = ""
+    notice = ""
+    if request.method == "POST":
+        if not valid_csrf():
+            return "Форма устарела. Обновите страницу и попробуйте снова.", 400
+        action = request.form.get("action", "")
+        try:
+            if action == "vacancy":
+                raw_min = request.form.get("salary_min", "").strip()
+                raw_max = request.form.get("salary_max", "").strip()
+                vacancy_id = create_web_vacancy(
+                    account["user_id"], request.form.get("title", ""),
+                    request.form.get("city", ""), request.form.get("description", ""),
+                    int(raw_min) if raw_min else None,
+                    int(raw_max) if raw_max else None,
+                    request.form.get("schedule", ""),
+                    request.form.get("employment_type", ""),
+                )
+                notice = f"Вакансия №{vacancy_id} отправлена на модерацию."
+            elif action == "application_status":
+                web_update_application_status(
+                    account["user_id"], int(request.form.get("application_id", "0")),
+                    request.form.get("status", "")
+                )
+                notice = "Статус отклика обновлён."
+        except (ValueError, TypeError) as exc:
+            error = str(exc) or "Проверьте введённые данные."
+    data = web_employer_dashboard(account["user_id"])
+    return render_template(
+        "employer.html", account=account, data=data, error=error,
+        notice=notice, csrf_token=csrf_token(), status_text=status_text
     )
 
 
