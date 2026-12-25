@@ -344,7 +344,7 @@ def web_account(user_id):
     return dict(row) if row else None
 
 
-def update_web_candidate_profile(user_id, display_name, city, salary_min, skills, experience, visibility):
+def update_web_candidate_profile(user_id, display_name, city, salary_min, skills, experience, visibility, employment_type=""):
     if visibility not in {"private", "employers"}:
         raise ValueError("Некорректная настройка видимости.")
     if salary_min is not None and (int(salary_min) < 0 or int(salary_min) > 100000000):
@@ -359,11 +359,11 @@ def update_web_candidate_profile(user_id, display_name, city, salary_min, skills
         conn.execute(
             """UPDATE candidate_profiles
                SET display_name=?, city=?, desired_salary_min=?, skills_text=?,
-                   experience_text=?, visibility=?, updated_at=CURRENT_TIMESTAMP
+                   experience_text=?, visibility=?, employment_type=?, updated_at=CURRENT_TIMESTAMP
                WHERE user_id=?""",
             ((display_name or "").strip()[:120], (city or "").strip()[:120],
              salary_min, (skills or "").strip()[:2000], (experience or "").strip()[:2000],
-             visibility, int(user_id)),
+             visibility, (employment_type or "").strip()[:120], int(user_id)),
         )
 
 
@@ -635,7 +635,7 @@ def withdraw_web_application(user_id, application_id):
 def web_candidate_dashboard(user_id):
     with connect() as conn:
         profile = conn.execute(
-            """SELECT display_name, city, desired_salary_min, skills_text,
+            """SELECT display_name, city, desired_salary_min, employment_type, skills_text,
                       experience_text, visibility, updated_at
                FROM candidate_profiles WHERE user_id=?""",
             (int(user_id),),
