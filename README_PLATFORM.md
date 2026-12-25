@@ -11,6 +11,9 @@ features are added incrementally in a dedicated branch.
 - Vacancy submission: /newvacancy
 - Vacancy search: /jobs [city]
 - Candidate application: /apply VACANCY_ID [message]
+- Employer inbox: /applications
+- Candidate application tracking: /myapplications
+- Employer status updates and candidate notifications: /status APPLICATION_ID viewed|interview|rejected|hired
 - Admin moderation queue: /moderation
 - Employer verification: /verify EMPLOYER_ID
 - Vacancy approval/rejection: /approve VACANCY_ID and /reject VACANCY_ID
