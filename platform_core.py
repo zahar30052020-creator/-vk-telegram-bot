@@ -13,6 +13,7 @@ import secrets
 import hmac
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from urllib.parse import urlparse
 import psycopg2
 from psycopg2.extras import RealDictCursor
 from flask import Blueprint, jsonify, request
