@@ -17,7 +17,10 @@ features are added incrementally in a dedicated branch.
 - Admin moderation queue: /moderation
 - Employer verification: /verify EMPLOYER_ID
 - Vacancy approval/rejection: /approve VACANCY_ID and /reject VACANCY_ID
+- Public responsive website with city search and live vacancy cards.
 - Read-only HTTP endpoints: GET /platform/health and GET /platform/vacancies
+- Candidate data deletion: /deletecandidate CONFIRM
+- Telegram ID lookup for initial admin setup: /myid
 - Automated unit tests and GitHub Actions workflow.
 
 ## Telegram command examples
