@@ -7,7 +7,10 @@ administrator approves them.
 import os
 import json
 import sqlite3
+import re
 from pathlib import Path
+import psycopg2
+from psycopg2.extras import RealDictCursor
 from flask import Blueprint, jsonify, request
 
 platform_bp = Blueprint("platform", __name__, url_prefix="/platform")
@@ -27,7 +30,44 @@ class ClosingConnection(sqlite3.Connection):
             self.close()
 
 
+class PostgresConnection:
+    """Small DB-API adapter so the platform can keep its existing query layer."""
+    def __init__(self, url):
+        self.raw = psycopg2.connect(url, cursor_factory=RealDictCursor)
+
+    def execute(self, sql, params=None):
+        statement = sql.strip()
+        ignore_insert = statement.upper().startswith("INSERT OR IGNORE")
+        if ignore_insert:
+            statement = re.sub(r"^INSERT OR IGNORE", "INSERT", statement, flags=re.I)
+            statement = statement.rstrip(";") + " ON CONFLICT DO NOTHING"
+        statement = statement.replace("?", "%s")
+        cursor = self.raw.cursor()
+        cursor.execute(statement, params or ())
+        return cursor
+
+    def executescript(self, script):
+        for statement in script.split(";"):
+            if statement.strip():
+                self.execute(statement)
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc_value, traceback):
+        try:
+            if exc_type is None:
+                self.raw.commit()
+            else:
+                self.raw.rollback()
+        finally:
+            self.raw.close()
+
+
 def connect():
+    database_url = os.environ.get("DATABASE_URL", "").strip()
+    if database_url:
+        return PostgresConnection(database_url)
     conn = sqlite3.connect(_db_path(), factory=ClosingConnection)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
@@ -35,8 +75,7 @@ def connect():
 
 
 def init_platform_db():
-    with connect() as conn:
-        conn.executescript("""
+    schema = """
         CREATE TABLE IF NOT EXISTS onboarding_flows (
             channel TEXT NOT NULL,
             channel_user_id TEXT NOT NULL,
@@ -113,7 +152,15 @@ def init_platform_db():
         );
         CREATE INDEX IF NOT EXISTS idx_vacancies_status_city ON vacancies(status, city);
         CREATE INDEX IF NOT EXISTS idx_applications_vacancy ON applications(vacancy_id, status);
-        """)
+        """
+    if os.environ.get("DATABASE_URL", "").strip():
+        schema = schema.replace("INTEGER PRIMARY KEY AUTOINCREMENT", "BIGSERIAL PRIMARY KEY")
+        schema = schema.replace("INTEGER PRIMARY KEY REFERENCES", "BIGINT PRIMARY KEY REFERENCES")
+        schema = schema.replace("INTEGER NOT NULL UNIQUE REFERENCES", "BIGINT NOT NULL UNIQUE REFERENCES")
+        schema = schema.replace("INTEGER NOT NULL REFERENCES", "BIGINT NOT NULL REFERENCES")
+        schema = schema.replace("INTEGER REFERENCES", "BIGINT REFERENCES")
+    with connect() as conn:
+        conn.executescript(schema)
 
 
 def get_or_create_user(channel, channel_user_id, role="candidate"):
@@ -172,10 +219,10 @@ def create_vacancy(channel_user_id, title, city, description, salary_min=None, s
         cur = conn.execute(
             """INSERT INTO vacancies
                (employer_id, title, city, description, salary_min, salary_max, status)
-               VALUES (?, ?, ?, ?, ?, ?, 'pending')""",
+               VALUES (?, ?, ?, ?, ?, ?, 'pending') RETURNING id""",
             (employer["id"], title[:180], city[:120], description[:4000], salary_min, salary_max),
         )
-        return cur.lastrowid
+        return cur.fetchone()["id"]
 
 
 def apply_to_vacancy(channel_user_id, vacancy_id, message=""):
@@ -194,12 +241,12 @@ def apply_to_vacancy(channel_user_id, vacancy_id, message=""):
         try:
             cur = conn.execute(
                 """INSERT INTO applications(vacancy_id, candidate_user_id, message)
-                   VALUES (?, ?, ?)""",
+                   VALUES (?, ?, ?) RETURNING id""",
                 (vacancy_id, user["id"], message[:1000]),
             )
-        except sqlite3.IntegrityError:
+        except (sqlite3.IntegrityError, psycopg2.IntegrityError):
             raise ValueError("Вы уже откликались на эту вакансию.")
-        return cur.lastrowid
+        return cur.fetchone()["id"]
 
 
 def moderate_vacancy(admin_channel_user_id, vacancy_id, decision):
@@ -475,10 +522,10 @@ def employer_dashboard(channel_user_id):
             (employer["id"],),
         ).fetchone()
         applications = conn.execute(
-            """SELECT COUNT(*) FROM applications a JOIN vacancies v ON v.id=a.vacancy_id
+            """SELECT COUNT(*) AS application_count FROM applications a JOIN vacancies v ON v.id=a.vacancy_id
                WHERE v.employer_id=?""",
             (employer["id"],),
-        ).fetchone()[0]
+        ).fetchone()["application_count"]
     return {"employer": dict(employer), "vacancies": dict(counts), "applications": applications}
 
 
