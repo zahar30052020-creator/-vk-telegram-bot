@@ -31,7 +31,7 @@ from platform_core import (platform_bp, init_platform_db, list_active_vacancies,
     web_candidate_dashboard, create_web_vacancy, web_employer_dashboard,
     web_update_application_status, get_active_vacancy, withdraw_web_application,
     send_application_message, get_application_messages, web_update_vacancy_status,
-    confirm_vacancy_freshness, report_vacancy, list_vacancy_reports, resolve_vacancy_report)
+    confirm_vacancy_freshness, report_vacancy, list_vacancy_reports, resolve_vacancy_report, get_user_notifications)
 
 app = Flask(__name__)
 app.register_blueprint(platform_bp)
@@ -995,6 +995,15 @@ def web_apply(vacancy_id):
         return redirect("/candidate?applied=1", code=303)
     except ValueError as exc:
         return render_template("notice.html", title="Не удалось отправить отклик", message=str(exc)), 400
+
+
+@app.route("/notifications")
+def web_notifications():
+    account = current_web_account()
+    if not account:
+        return redirect("/signin", code=303)
+    data = get_user_notifications(account["user_id"], mark_read=True)
+    return render_template("notifications.html", account=account, data=data)
 
 
 @app.route("/application/<int:application_id>/messages", methods=["GET", "POST"])
