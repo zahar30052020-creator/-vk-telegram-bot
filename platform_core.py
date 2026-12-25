@@ -284,17 +284,24 @@ def verify_employer(admin_channel_user_id, employer_id):
     admin = get_or_create_user("telegram", admin_channel_user_id, "admin")
     with connect() as conn:
         conn.execute("UPDATE platform_users SET role='admin' WHERE id=?", (admin["id"],))
-        cur = conn.execute(
+        row = conn.execute(
+            """SELECT u.channel_user_id
+               FROM employer_profiles e JOIN platform_users u ON u.id=e.user_id
+               WHERE e.id=? AND u.channel='telegram'""",
+            (employer_id,),
+        ).fetchone()
+        if not row:
+            raise ValueError("Работодатель не найден.")
+        conn.execute(
             "UPDATE employer_profiles SET verification_status='verified' WHERE id=?",
             (employer_id,),
         )
-        if not cur.rowcount:
-            raise ValueError("Работодатель не найден.")
         conn.execute(
             """INSERT INTO moderation_events(actor_user_id, entity_type, entity_id, action)
                VALUES (?, 'employer', ?, 'verified')""",
             (admin["id"], employer_id),
         )
+        return str(row["channel_user_id"])
 
 
 def moderation_queue():
@@ -324,17 +331,24 @@ def reject_employer(admin_channel_user_id, employer_id):
     admin = get_or_create_user("telegram", admin_channel_user_id, "admin")
     with connect() as conn:
         conn.execute("UPDATE platform_users SET role='admin' WHERE id=?", (admin["id"],))
-        cur = conn.execute(
-            "UPDATE employer_profiles SET verification_status='rejected' WHERE id=? AND verification_status='pending'",
+        row = conn.execute(
+            """SELECT u.channel_user_id
+               FROM employer_profiles e JOIN platform_users u ON u.id=e.user_id
+               WHERE e.id=? AND e.verification_status='pending' AND u.channel='telegram'""",
+            (employer_id,),
+        ).fetchone()
+        if not row:
+            raise ValueError("Ожидающая заявка работодателя не найдена.")
+        conn.execute(
+            "UPDATE employer_profiles SET verification_status='rejected' WHERE id=?",
             (employer_id,),
         )
-        if not cur.rowcount:
-            raise ValueError("Ожидающая заявка работодателя не найдена.")
         conn.execute(
             """INSERT INTO moderation_events(actor_user_id, entity_type, entity_id, action)
                VALUES (?, 'employer', ?, 'rejected')""",
             (admin["id"], employer_id),
         )
+        return str(row["channel_user_id"])
 
 
 def list_active_vacancies(city="", limit=10):
