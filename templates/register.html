@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#D92D20">
 <title>Регистрация — Работа рядом</title>
-<link rel="stylesheet" href="/static/portal.css?v=20261225-profession-black-2">
+<link rel="stylesheet" href="/static/portal.css?v=20261226-multi-professions-2">
 </head>
 <body class="auth-page">
 <main class="auth registration-auth">
@@ -34,6 +34,8 @@
 <p class="field-hint" data-profession-hint aria-live="polite">Подсказки из каталога профессий и опубликованных вакансий.</p>
 <div class="profession-vacancies" data-profession-vacancies hidden></div>
 </div>
+<label>Дополнительные профессии через запятую<input name="desired_positions" maxlength="500" value="{{ form_data.get('desired_positions','') }}" placeholder="Например: Курьер, Механик"><small class="field-hint">Указывайте точные названия из каталога профессий.</small></label>
+<label class="checkbox-row"><input type="checkbox" name="open_to_any" value="1" {% if form_data.get('open_to_any') %}checked{% endif %}> Рассмотрю любую работу</label>
 <div class="form-two-columns">
 <label>Ваше имя<input name="display_name" maxlength="120" autocomplete="name" value="{{ form_data.get('display_name','') }}" required></label>
 <label>Город<div class="city-input-wrap"><input name="city" maxlength="120" autocomplete="address-level2" value="{{ form_data.get('city','') }}" placeholder="Например, Саранск"></div></label>
