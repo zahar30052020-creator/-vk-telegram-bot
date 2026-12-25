@@ -31,6 +31,8 @@ from platform_core import (platform_bp, init_platform_db, list_active_vacancies,
     employer_review_queue, reject_employer,
     create_web_account, authenticate_web_account, web_account,
     CANDIDATE_PROFESSION_AREAS, search_candidate_professions, is_valid_candidate_profession, update_web_candidate_profile, save_candidate_photo,
+    get_public_employer_page, create_employer_review, list_employer_reviews_for_owner, respond_to_employer_review,
+    list_pending_employer_reviews, moderate_employer_review,
     delete_candidate_photo, get_candidate_photo, apply_web_user, toggle_saved_vacancy,
     web_candidate_dashboard, create_web_vacancy, web_employer_dashboard,
     web_update_application_status, get_active_vacancy, withdraw_web_application,
@@ -1243,6 +1245,34 @@ def candidate_photo(candidate_user_id):
     )
 
 
+@app.route("/company/<int:employer_id>", methods=["GET", "POST"])
+def public_company_page(employer_id):
+    account = current_web_account()
+    error = ""
+    notice = ""
+    if request.method == "POST":
+        if not account or account.get("role") != "candidate":
+            return redirect("/signin?next=/company/" + str(employer_id), code=303)
+        if not valid_csrf():
+            return "Форма устарела. Обновите страницу и попробуйте снова.", 400
+        try:
+            review_id = create_employer_review(
+                account["user_id"], employer_id, request.form.get("review_type", ""),
+                request.form.get("job_title", ""), request.form.get("employment_period", ""),
+                request.form.get("rating", ""), request.form.get("pros", ""),
+                request.form.get("cons", ""), request.form.get("body", ""),
+                request.form.get("recommend") == "yes",
+            )
+            notice = "Отзыв №" + str(review_id) + " отправлен на модерацию. После проверки он появится на странице компании."
+        except (ValueError, TypeError) as exc:
+            error = str(exc) or "Не удалось отправить отзыв."
+    data = get_public_employer_page(employer_id)
+    if not data:
+        return render_template("not_found.html"), 404
+    return render_template("company.html", data=data, account=account, error=error,
+                           notice=notice, csrf_token=csrf_token())
+
+
 @app.route("/vacancy/<int:vacancy_id>")
 def vacancy_detail(vacancy_id):
     vacancy = get_active_vacancy(vacancy_id)
@@ -1461,6 +1491,12 @@ def web_employer_portal():
                     int(request.form.get("vacancy_id", "0")), request.form.get("note", "")
                 )
                 notice = "Приглашение отправлено соискателю."
+            elif action == "review_response":
+                respond_to_employer_review(
+                    account["user_id"], int(request.form.get("review_id", "0")),
+                    request.form.get("response", "")
+                )
+                notice = "Ответ компании опубликован."
         except (ValueError, TypeError) as exc:
             error = str(exc) or "Проверьте введённые данные."
     application_status_filter = request.args.get("application_status", "").strip()
@@ -1495,7 +1531,8 @@ def web_employer_portal():
         profession_areas=CANDIDATE_PROFESSION_AREAS,
         candidate_search_error=candidate_search_error,
         application_status_filter=application_status_filter,
-        application_vacancy_filter=raw_vacancy_filter
+        application_vacancy_filter=raw_vacancy_filter,
+        employer_reviews=list_employer_reviews_for_owner(account["user_id"])
     )
 
 
@@ -2084,6 +2121,36 @@ def webhook():
                 send(chat_id, f"Пользователь ID {int(parts[1])} разблокирован.")
             except (ValueError, TypeError) as error:
                 send(chat_id, str(error) or "Формат: /unban ID")
+    elif command.startswith("/reviews"):
+        if not is_admin:
+            send(chat_id, "Команда доступна только администратору.")
+        else:
+            reviews = list_pending_employer_reviews()
+            if not reviews:
+                send(chat_id, "Новых отзывов о работодателях нет.")
+            else:
+                chunks = []
+                for item in reviews:
+                    chunks.append(
+                        f"Отзыв #{item['id']} · {item['company_name']}\n"
+                        f"Тип: {'работа' if item['review_type']=='work' else 'собеседование'} · Оценка: {item['rating']}/5\n"
+                        f"Должность: {item['job_title'] or 'не указана'} · Период: {item['employment_period'] or 'не указан'}\n"
+                        f"Плюсы: {item['pros']}\nМинусы: {item['cons'] or 'не указаны'}\n"
+                        f"Текст: {item['body']}\n"
+                        f"/reviewapprove {item['id']} · /reviewreject {item['id']}"
+                    )
+                send(chat_id, "\n\n".join(chunks)[:3900])
+    elif command.startswith("/reviewapprove") or command.startswith("/reviewreject"):
+        if not is_admin:
+            send(chat_id, "Команда доступна только администратору.")
+        else:
+            parts = command.split()
+            try:
+                decision = "approved" if parts[0] == "/reviewapprove" else "rejected"
+                moderate_employer_review(user_id, int(parts[1]), decision)
+                send(chat_id, "Решение по отзыву сохранено.")
+            except (ValueError, IndexError) as error:
+                send(chat_id, str(error) or "Укажи ID отзыва.")
     elif command.startswith("/reports"):
         if not is_admin:
             send(chat_id, "Команда доступна только администратору.")
@@ -2125,7 +2192,7 @@ def webhook():
             "/findcandidates [город] — поиск анкет для подтверждённых работодателей\n"
             "/visibility private|employers — управление видимостью анкеты\n"
             "/myid — показать ваш Telegram ID\n"
-            "/employerqueue — очередь заявок работодателей (админ)\n/reports — очередь жалоб на вакансии (админ)\n"
+            "/employerqueue — очередь заявок работодателей (админ)\n/reports — очередь жалоб на вакансии (админ)\n/reviews — отзывы на модерацию (админ)\n"
             "/candidate — создать анкету соискателя\n"
             "/deletecandidate CONFIRM — удалить анкету и отклики\n"
             "/employer — регистрация работодателя\n"
