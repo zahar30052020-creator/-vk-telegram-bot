@@ -172,6 +172,24 @@ class PlatformCoreTests(unittest.TestCase):
         self.assertEqual(dashboard["profile"]["visibility"], "private")
         self.assertEqual(dashboard["profile"]["display_name"], "Мария")
 
+    def test_web_login_locks_after_repeated_bad_passwords(self):
+        platform_core.create_web_account(
+            "locked@example.com", "StrongPassword123", "candidate"
+        )
+        for _ in range(5):
+            self.assertIsNone(platform_core.authenticate_web_account(
+                "locked@example.com", "wrong-password"
+            ))
+        self.assertIsNone(platform_core.authenticate_web_account(
+            "locked@example.com", "StrongPassword123"
+        ))
+
+    def test_web_account_rejects_invalid_email_and_weak_password(self):
+        with self.assertRaises(ValueError):
+            platform_core.create_web_account("not-an-email", "StrongPassword123", "candidate")
+        with self.assertRaises(ValueError):
+            platform_core.create_web_account("ok@example.com", "short", "candidate")
+
     def test_web_candidate_can_apply_and_save_vacancy(self):
         account = platform_core.create_web_account(
             "worker@example.com", "StrongPassword123", "candidate",
