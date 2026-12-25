@@ -1107,7 +1107,8 @@ configure_telegram_commands()
 
 
 def configure_telegram_webhook():
-    public_url = os.environ.get("WEBHOOK_PUBLIC_URL", "").strip()    secret = os.environ.get("TELEGRAM_WEBHOOK_SECRET", "")
+    public_url = os.environ.get("WEBHOOK_PUBLIC_URL", "").strip()
+    secret = os.environ.get("TELEGRAM_WEBHOOK_SECRET", "")
     if not TOKEN or not public_url or not secret:
         return
     try:
