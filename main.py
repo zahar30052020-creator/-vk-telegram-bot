@@ -23,7 +23,8 @@ from platform_core import (platform_bp, init_platform_db, list_active_vacancies,
     application_employer_recipient, delete_candidate_profile,
     set_onboarding_flow, get_onboarding_flow, clear_onboarding_flow,
     candidate_dashboard, employer_dashboard, employer_vacancies,
-    set_candidate_visibility, search_visible_candidates)
+    set_candidate_visibility, search_visible_candidates,
+    employer_review_queue, reject_employer)
 
 app = Flask(__name__)
 app.register_blueprint(platform_bp)
@@ -700,6 +701,26 @@ def send(chat_id, text, reply_markup=None):
         pass
 
 
+def notify_admins_about_employer(employer_id, company_name, contact_name, applicant_id):
+    admin_ids = {
+        value.strip()
+        for value in os.environ.get("ADMIN_TELEGRAM_IDS", "").split(",")
+        if value.strip()
+    }
+    message = (
+        "НОВАЯ ЗАЯВКА РАБОТОДАТЕЛЯ\n\n"
+        f"ID заявки: {employer_id}\n"
+        f"Компания / ИП: {company_name}\n"
+        f"Контактное лицо: {contact_name or 'не указано'}\n"
+        f"Telegram ID заявителя: {applicant_id}\n\n"
+        "Очередь: /employerqueue\n"
+        f"Подтвердить: /verify {employer_id}\n"
+        f"Отклонить: /rejectemployer {employer_id}"
+    )
+    for admin_id in admin_ids:
+        send(admin_id, message)
+
+
 @app.route("/")
 def home():
     city = request.args.get("city", "").strip()[:100]
@@ -870,6 +891,7 @@ def webhook():
                 result = "Анкета сохранена. Она закрыта от работодателей по умолчанию. Найти работу: /jobs."
             elif flow_type == "employer":
                 employer_id = save_employer(user_id, payload["company"], payload["contact"])
+                notify_admins_about_employer(employer_id, payload["company"], payload["contact"], user_id)
                 result = f"Заявка работодателя создана. ID: {employer_id}. Статус: ожидает проверки."
             else:
                 low, high = payload.get("salary_min"), payload.get("salary_max")
@@ -1010,6 +1032,7 @@ def webhook():
             send(chat_id, "Формат: /employer Название компании | Контактное лицо")
         else:
             employer_id = save_employer(user_id, parts[0], parts[1] if len(parts) > 1 else "")
+            notify_admins_about_employer(employer_id, parts[0], parts[1] if len(parts) > 1 else "", user_id)
             send(chat_id, f"Заявка работодателя создана. ID: {employer_id}. Статус проверки: ожидает подтверждения.")
 
     elif command.startswith("/newvacancy"):
@@ -1073,6 +1096,28 @@ def webhook():
             except ValueError as error:
                 send(chat_id, str(error))
 
+    elif command.startswith("/employerqueue"):
+        if not is_admin:
+            send(chat_id, "Команда доступна только администратору.")
+        else:
+            queue = employer_review_queue()
+            if not queue:
+                send(chat_id, "Заявок работодателей на проверку нет.")
+            else:
+                for item in queue:
+                    send(chat_id, f"РАБОТОДАТЕЛЬ #{item['id']} · {item['company_name']}\nКонтакт: {item['contact_name'] or 'не указан'}\nСтатус: {item['verification_status']}\nTelegram ID заявителя: {item['channel_user_id']}\n/verify {item['id']} — подтвердить\n/rejectemployer {item['id']} — отклонить")
+
+    elif command.startswith("/rejectemployer"):
+        if not is_admin:
+            send(chat_id, "Команда доступна только администратору.")
+        else:
+            parts = command.split()
+            try:
+                reject_employer(user_id, int(parts[1]))
+                send(chat_id, "Заявка работодателя отклонена.")
+            except (ValueError, IndexError) as error:
+                send(chat_id, str(error) or "Формат: /rejectemployer ID")
+
     elif command.startswith("/moderation"):
         if not is_admin:
             send(chat_id, "Команда доступна только администратору.")
@@ -1118,6 +1163,7 @@ def webhook():
             "/findcandidates [город] — поиск анкет для подтверждённых работодателей\n"
             "/visibility private|employers — управление видимостью анкеты\n"
             "/myid — показать ваш Telegram ID\n"
+            "/employerqueue — очередь заявок работодателей (админ)\n"
             "/candidate — создать анкету соискателя\n"
             "/deletecandidate CONFIRM — удалить анкету и отклики\n"
             "/employer — регистрация работодателя\n"

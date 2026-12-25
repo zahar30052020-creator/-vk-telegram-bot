@@ -307,6 +307,36 @@ def moderation_queue():
     return [dict(row) for row in rows]
 
 
+def employer_review_queue():
+    with connect() as conn:
+        rows = conn.execute(
+            """SELECT e.id, e.company_name, e.contact_name, e.verification_status,
+                      u.channel_user_id
+               FROM employer_profiles e
+               JOIN platform_users u ON u.id=e.user_id
+               WHERE e.verification_status='pending'
+               ORDER BY e.created_at ASC LIMIT 100"""
+        ).fetchall()
+    return [dict(row) for row in rows]
+
+
+def reject_employer(admin_channel_user_id, employer_id):
+    admin = get_or_create_user("telegram", admin_channel_user_id, "admin")
+    with connect() as conn:
+        conn.execute("UPDATE platform_users SET role='admin' WHERE id=?", (admin["id"],))
+        cur = conn.execute(
+            "UPDATE employer_profiles SET verification_status='rejected' WHERE id=? AND verification_status='pending'",
+            (employer_id,),
+        )
+        if not cur.rowcount:
+            raise ValueError("Ожидающая заявка работодателя не найдена.")
+        conn.execute(
+            """INSERT INTO moderation_events(actor_user_id, entity_type, entity_id, action)
+               VALUES (?, 'employer', ?, 'rejected')""",
+            (admin["id"], employer_id),
+        )
+
+
 def list_active_vacancies(city="", limit=10):
     limit = max(1, min(int(limit), 50))
     with connect() as conn:
