@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#D92D20"><title>Кабинет рекламодателя</title><link rel="stylesheet" href="/static/portal.css"></head>
+<body>
+<header><a href="/">Работа рядом</a><nav><a href="/account">Мой кабинет</a><a href="/advertise">Вопросы о рекламе</a><form method="post" action="/logout"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button class="link">Выйти</button></form></nav></header>
+<main><h1>Кабинет рекламодателя</h1><p class="muted">Создавайте заявки на рекламные размещения и отслеживайте их статус. Каждая кампания проходит проверку до публикации.</p>
+{% if error %}<p class="error">{{ error }}</p>{% endif %}{% if notice %}<p class="success">{{ notice }}</p>{% endif %}
+<div class="grid">
+<section class="card"><h2>Новая рекламная кампания</h2>
+<form method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="action" value="create">
+<label>Компания / бренд<input name="company_name" maxlength="180" required></label>
+<label>Заголовок объявления<input name="title" maxlength="100" required placeholder="Коротко: что рекламируем"></label>
+<label>Описание<textarea name="body" maxlength="500" placeholder="Краткий текст объявления"></textarea></label>
+<label>Ссылка для перехода<input type="url" name="destination_url" maxlength="500" required placeholder="https://example.ru"></label>
+<label>Формат размещения<select name="placement" required><option value="">Выберите формат</option><option value="website_banner">Баннер на сайте</option><option value="website_sidebar">Блок в боковой колонке</option><option value="telegram_post">Публикация в Telegram</option></select></label>
+<label>Бюджет / пожелания по срокам<input name="budget" maxlength="120" placeholder="Например, 5 000 ₽ на неделю"></label>
+<button type="submit">Отправить на модерацию</button>
+<p class="muted">Отправка заявки не списывает деньги и не гарантирует размещение. Стоимость и сроки согласуются отдельно.</p>
+</form></section>
+<section class="card"><h2>Мои кампании</h2>
+{% for item in campaigns %}
+<article><b>#{{ item.id }} · {{ item.title }}</b><p>{{ item.company_name }} · {% if item.placement=='website_banner' %}Баннер на сайте{% elif item.placement=='website_sidebar' %}Боковой блок{% else %}Telegram{% endif %}</p>
+<p><a href="{{ item.destination_url }}" target="_blank" rel="noopener noreferrer">Ссылка объявления ↗</a></p>
+<p><b>Статус:</b> {% if item.status=='pending' %}На проверке{% elif item.status=='approved' %}Одобрено{% elif item.status=='rejected' %}Отклонено{% else %}Приостановлено{% endif %}</p>
+{% if item.admin_note %}<p>{{ item.admin_note }}</p>{% endif %}
+{% if item.status=='approved' %}<form method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="action" value="pause"><input type="hidden" name="campaign_id" value="{{ item.id }}"><button class="secondary">Приостановить</button></form>{% endif %}
+</article>
+{% else %}<p class="muted">Пока кампаний нет. Создайте первую заявку слева.</p>{% endfor %}
+</section></div>
+<section class="card"><h2>Перед публикацией</h2><p class="muted">Для интернет-рекламы могут требоваться пометка «Реклама», сведения о рекламодателе, идентификатор ERID и передача данных через ОРД. Мы проверяем эти сведения до фактического размещения. Не загружайте персональные данные третьих лиц.</p></section>
+</main></body></html>
