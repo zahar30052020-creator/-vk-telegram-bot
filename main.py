@@ -1112,7 +1112,15 @@ def web_employer_portal():
                 notice = "Актуальность вакансии подтверждена. Спасибо!"
         except (ValueError, TypeError) as exc:
             error = str(exc) or "Проверьте введённые данные."
-    data = web_employer_dashboard(account["user_id"])
+    application_status_filter = request.args.get("application_status", "").strip()
+    if application_status_filter not in {"", "new", "viewed", "interview", "rejected", "hired"}:
+        application_status_filter = ""
+    raw_vacancy_filter = request.args.get("application_vacancy", "").strip()
+    try:
+        vacancy_filter = int(raw_vacancy_filter) if raw_vacancy_filter else None
+    except ValueError:
+        vacancy_filter = None
+    data = web_employer_dashboard(account["user_id"], application_status_filter, vacancy_filter)
     candidate_city = request.args.get("candidate_city", "").strip()[:100]
     candidate_query = request.args.get("candidate_q", "").strip()[:100]
     candidate_employment = request.args.get("candidate_employment", "").strip()[:120]
@@ -1130,7 +1138,9 @@ def web_employer_portal():
         notice=notice, csrf_token=csrf_token(), status_text=status_text,
         candidates=candidates, candidate_city=candidate_city,
         candidate_query=candidate_query, candidate_employment=candidate_employment,
-        candidate_search_error=candidate_search_error
+        candidate_search_error=candidate_search_error,
+        application_status_filter=application_status_filter,
+        application_vacancy_filter=raw_vacancy_filter
     )
 
 

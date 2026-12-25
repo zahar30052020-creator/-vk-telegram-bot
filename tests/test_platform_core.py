@@ -249,6 +249,29 @@ class PlatformCoreTests(unittest.TestCase):
         self.assertNotIn("email", found[0])
         self.assertNotIn("user_id", found[0])
 
+
+    def test_web_employer_can_filter_applications_by_status_and_vacancy(self):
+        candidate = platform_core.create_web_account(
+            "filter-candidate@example.com", "StrongPassword123", "candidate",
+            display_name="Кандидат"
+        )
+        employer = platform_core.create_web_account(
+            "filter-employer@example.com", "StrongPassword123", "employer",
+            company_name="Компания", contact_name="HR"
+        )
+        employer_id = platform_core.web_employer_dashboard(employer["user_id"])["employer"]["id"]
+        platform_core.verify_employer(999, employer_id)
+        first = platform_core.create_web_vacancy(employer["user_id"], "Кладовщик", "Саранск", "Склад")
+        second = platform_core.create_web_vacancy(employer["user_id"], "Водитель", "Саранск", "Рейсы")
+        platform_core.moderate_vacancy(999, first, "active")
+        platform_core.moderate_vacancy(999, second, "active")
+        first_app = platform_core.apply_web_user(candidate["user_id"], first)
+        platform_core.apply_web_user(candidate["user_id"], second)
+        platform_core.web_update_application_status(employer["user_id"], first_app, "interview")
+        filtered = platform_core.web_employer_dashboard(employer["user_id"], "interview", first)
+        self.assertEqual(len(filtered["applications"]), 1)
+        self.assertEqual(filtered["applications"][0]["title"], "Кладовщик")
+
     def test_web_employer_requires_verification_and_admin_can_verify(self):
         account = platform_core.create_web_account(
             "company@example.com", "StrongPassword123", "employer",

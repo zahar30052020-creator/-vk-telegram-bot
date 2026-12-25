@@ -690,7 +690,9 @@ def create_web_vacancy(user_id, title, city, description, salary_min=None, salar
         return vacancy_id
 
 
-def web_employer_dashboard(user_id):
+def web_employer_dashboard(user_id, application_status="", vacancy_id=None):
+    if application_status and application_status not in {"new", "viewed", "interview", "rejected", "hired"}:
+        raise ValueError("Некорректный фильтр статуса.")
     with connect() as conn:
         employer = conn.execute(
             """SELECT id, company_name, contact_name, verification_status
@@ -709,13 +711,22 @@ def web_employer_dashboard(user_id):
                ORDER BY v.created_at DESC LIMIT 50""",
             (employer["id"],),
         ).fetchall()
+        application_clauses = ["v.employer_id=?"]
+        application_params = [employer["id"]]
+        if application_status:
+            application_clauses.append("a.status=?")
+            application_params.append(application_status)
+        if vacancy_id is not None:
+            application_clauses.append("v.id=?")
+            application_params.append(int(vacancy_id))
         applications = conn.execute(
-            """SELECT a.id, a.status, a.message, a.created_at, v.title,
+            """SELECT a.id, a.status, a.message, a.created_at, v.title, v.id AS vacancy_id,
                       c.display_name, c.city, c.skills_text, c.experience_text
                FROM applications a JOIN vacancies v ON v.id=a.vacancy_id
                JOIN candidate_profiles c ON c.user_id=a.candidate_user_id
-               WHERE v.employer_id=? ORDER BY a.created_at DESC LIMIT 100""",
-            (employer["id"],),
+               WHERE """ + " AND ".join(application_clauses) +
+               " ORDER BY a.created_at DESC LIMIT 100",
+            tuple(application_params),
         ).fetchall()
     return {"employer": dict(employer), "vacancies": [dict(row) for row in vacancies],
             "applications": [dict(row) for row in applications]}
