@@ -478,6 +478,17 @@ def init_platform_db():
             photo_data TEXT NOT NULL DEFAULT '',
             updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
         );
+        CREATE TABLE IF NOT EXISTS candidate_desired_positions (
+            user_id INTEGER NOT NULL REFERENCES candidate_profiles(user_id) ON DELETE CASCADE,
+            position TEXT NOT NULL, sort_order INTEGER NOT NULL DEFAULT 0,
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            PRIMARY KEY(user_id, position)
+        );
+        CREATE INDEX IF NOT EXISTS idx_candidate_desired_positions_position ON candidate_desired_positions(position, user_id);
+        CREATE TABLE IF NOT EXISTS candidate_work_preferences (
+            user_id INTEGER PRIMARY KEY REFERENCES candidate_profiles(user_id) ON DELETE CASCADE,
+            open_to_any INTEGER NOT NULL DEFAULT 0 CHECK(open_to_any IN (0,1))
+        );
         CREATE TABLE IF NOT EXISTS employer_profiles (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             user_id INTEGER NOT NULL UNIQUE REFERENCES platform_users(id) ON DELETE CASCADE,
@@ -630,6 +641,8 @@ def init_platform_db():
         schema = schema.replace("INTEGER REFERENCES", "BIGINT REFERENCES")
     with connect() as conn:
         conn.executescript(schema)
+        conn.execute("INSERT OR IGNORE INTO candidate_desired_positions(user_id, position, sort_order) SELECT user_id, desired_position, 0 FROM candidate_resume_details WHERE TRIM(desired_position)<>''")
+        conn.execute("INSERT OR IGNORE INTO candidate_work_preferences(user_id, open_to_any) SELECT user_id, 0 FROM candidate_profiles")
 
 
 def create_ad_inquiry(company_name, contact_name, contact_method, placement, budget="", message=""):
@@ -829,7 +842,7 @@ def resolve_registration_risk_case(case_id, reviewed_by="admin"):
         if cur.rowcount != 1:
             raise ValueError("Заявка не найдена или уже обработана.")
 
-def create_web_account(email, password, role, display_name="", city="", company_name="", contact_name="", desired_position="", phone=""):
+def create_web_account(email, password, role, display_name="", city="", company_name="", contact_name="", desired_position="", phone="", desired_positions=None, open_to_any=False):
     email = (email or "").strip().lower()
     if not re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", email) or len(email) > 254:
         raise ValueError("Введите корректный адрес электронной почты.")
@@ -854,6 +867,16 @@ def create_web_account(email, password, role, display_name="", city="", company_
                    ON CONFLICT(user_id) DO NOTHING""",
                 (user["id"], (display_name or "")[:120], (city or "")[:120]),
             )
+            positions = []
+            for title in [desired_position] + list(desired_positions or []):
+                title = (title or "").strip()[:180]
+                if title and title not in positions:
+                    if not is_valid_candidate_profession(title):
+                        raise ValueError("Выберите все профессии из предложенного списка.")
+                    positions.append(title)
+            desired_position = positions[0] if positions else ""
+            if not positions and not open_to_any:
+                raise ValueError("Выберите хотя бы одну профессию или включите «Рассмотрю любую работу».")
             conn.execute(
                 """INSERT INTO candidate_resume_details(user_id, desired_position, profession_area, updated_at)
                    VALUES (?, ?, ?, CURRENT_TIMESTAMP)
@@ -861,6 +884,9 @@ def create_web_account(email, password, role, display_name="", city="", company_
                      profession_area=excluded.profession_area, updated_at=CURRENT_TIMESTAMP""",
                 (user["id"], desired_position, candidate_profession_area(desired_position)),
             )
+            for order, title in enumerate(positions):
+                conn.execute("INSERT OR IGNORE INTO candidate_desired_positions(user_id, position, sort_order) VALUES (?, ?, ?)", (user["id"], title, order))
+            conn.execute("INSERT INTO candidate_work_preferences(user_id, open_to_any) VALUES (?, ?) ON CONFLICT(user_id) DO UPDATE SET open_to_any=excluded.open_to_any", (user["id"], 1 if open_to_any else 0))
         else:
             if not (company_name or "").strip():
                 raise ValueError("Укажите название компании.")
@@ -945,7 +971,7 @@ def web_account(user_id):
     return dict(row) if row else None
 
 
-def update_web_candidate_profile(user_id, display_name, city, salary_min, skills, experience, visibility, employment_type="", desired_position="", profession_area="", specialization=""):
+def update_web_candidate_profile(user_id, display_name, city, salary_min, skills, experience, visibility, employment_type="", desired_position="", profession_area="", specialization="", desired_positions=None, open_to_any=False):
     if visibility not in {"private", "employers"}:
         raise ValueError("Некорректная настройка видимости.")
     if salary_min is not None and (int(salary_min) < 0 or int(salary_min) > 100000000):
@@ -959,6 +985,16 @@ def update_web_candidate_profile(user_id, display_name, city, salary_min, skills
             ).fetchone()
         if not existing or existing["desired_position"] != desired_position:
             raise ValueError("Выберите профессию из предложенного списка.")
+    positions = []
+    for title in [desired_position] + list(desired_positions or []):
+        title = (title or "").strip()[:180]
+        if title and title not in positions:
+            if not is_valid_candidate_profession(title):
+                raise ValueError("Выберите все профессии из предложенного списка.")
+            positions.append(title)
+    desired_position = positions[0] if positions else ""
+    if not positions and not open_to_any:
+        raise ValueError("Выберите хотя бы одну профессию или включите «Рассмотрю любую работу».")
     profession_area = (profession_area or "").strip() or candidate_profession_area(desired_position)
     specialization = (specialization or "").strip()[:250]
     if profession_area and profession_area not in CANDIDATE_PROFESSION_AREAS:
@@ -990,6 +1026,10 @@ def update_web_candidate_profile(user_id, display_name, city, salary_min, skills
                  updated_at=CURRENT_TIMESTAMP""",
             (int(user_id), desired_position, profession_area, specialization),
         )
+        conn.execute("DELETE FROM candidate_desired_positions WHERE user_id=?", (int(user_id),))
+        for order, title in enumerate(positions):
+            conn.execute("INSERT INTO candidate_desired_positions(user_id, position, sort_order) VALUES (?, ?, ?)", (int(user_id), title, order))
+        conn.execute("INSERT INTO candidate_work_preferences(user_id, open_to_any) VALUES (?, ?) ON CONFLICT(user_id) DO UPDATE SET open_to_any=excluded.open_to_any", (int(user_id), 1 if open_to_any else 0))
 
 
 def save_candidate_photo(user_id, mime_type, encoded_data):
@@ -1334,12 +1374,15 @@ def web_candidate_dashboard(user_id):
                       COALESCE(d.desired_position, '') AS desired_position,
                       COALESCE(d.profession_area, '') AS profession_area,
                       COALESCE(d.specialization, '') AS specialization,
+                      COALESCE(wp.open_to_any, 0) AS open_to_any,
                       CASE WHEN COALESCE(d.photo_data, '')<>'' THEN 1 ELSE 0 END AS has_photo
                FROM candidate_profiles cp
                LEFT JOIN candidate_resume_details d ON d.user_id=cp.user_id
+               LEFT JOIN candidate_work_preferences wp ON wp.user_id=cp.user_id
                WHERE cp.user_id=?""",
             (int(user_id),),
         ).fetchone()
+        desired_positions = conn.execute("SELECT position FROM candidate_desired_positions WHERE user_id=? ORDER BY sort_order, position", (int(user_id),)).fetchall()
         applications = conn.execute(
             """SELECT a.id, a.status, a.created_at, v.title, v.city, v.id AS vacancy_id
                FROM applications a JOIN vacancies v ON v.id=a.vacancy_id
@@ -1363,7 +1406,10 @@ def web_candidate_dashboard(user_id):
                ORDER BY i.created_at DESC LIMIT 30""",
             (int(user_id),),
         ).fetchall()
-    return {"profile": dict(profile) if profile else None,
+    profile_data = dict(profile) if profile else None
+    if profile_data:
+        profile_data["desired_positions"] = [row["position"] for row in desired_positions]
+    return {"profile": profile_data,
             "applications": [dict(row) for row in applications],
             "saved": [dict(row) for row in saved],
             "invitations": [dict(row) for row in invitations]}
@@ -2431,9 +2477,9 @@ def search_web_visible_candidates(user_id, city="", query="", employment_type=""
             clauses.append("LOWER(cp.city) LIKE LOWER(?)")
             params.append(f"%{city.strip()[:100]}%")
         if query:
-            clauses.append("(LOWER(cp.skills_text) LIKE LOWER(?) OR LOWER(cp.experience_text) LIKE LOWER(?) OR LOWER(cp.display_name) LIKE LOWER(?) OR LOWER(COALESCE(d.desired_position,'')) LIKE LOWER(?) OR LOWER(COALESCE(d.specialization,'')) LIKE LOWER(?))")
+            clauses.append("(LOWER(cp.skills_text) LIKE LOWER(?) OR LOWER(cp.experience_text) LIKE LOWER(?) OR LOWER(cp.display_name) LIKE LOWER(?) OR LOWER(COALESCE(d.desired_position,'')) LIKE LOWER(?) OR LOWER(COALESCE(d.specialization,'')) LIKE LOWER(?) OR EXISTS (SELECT 1 FROM candidate_desired_positions cdp WHERE cdp.user_id=cp.user_id AND LOWER(cdp.position) LIKE LOWER(?)) OR COALESCE(wp.open_to_any,0)=1)")
             term = f"%{query.strip()[:100]}%"
-            params.extend([term, term, term, term, term])
+            params.extend([term, term, term, term, term, term])
         if employment_type:
             clauses.append("LOWER(cp.employment_type) LIKE LOWER(?)")
             params.append(f"%{employment_type.strip()[:120]}%")
@@ -2446,15 +2492,21 @@ def search_web_visible_candidates(user_id, city="", query="", employment_type=""
             "COALESCE(d.desired_position, '') AS desired_position, "
             "COALESCE(d.profession_area, '') AS profession_area, "
             "COALESCE(d.specialization, '') AS specialization, "
+            "COALESCE(wp.open_to_any,0) AS open_to_any, "
             "CASE WHEN COALESCE(d.photo_data, '')<>'' THEN 1 ELSE 0 END AS has_photo "
             "FROM candidate_profiles cp JOIN platform_users u ON u.id=cp.user_id "
             "LEFT JOIN candidate_resume_details d ON d.user_id=cp.user_id "
+            "LEFT JOIN candidate_work_preferences wp ON wp.user_id=cp.user_id "
             "WHERE u.channel='web' AND " + " AND ".join(clauses) +
             " ORDER BY cp.updated_at DESC LIMIT ?"
         )
         params.append(limit)
         rows = conn.execute(sql, tuple(params)).fetchall()
-    return [dict(row) for row in rows]
+    results = [dict(row) for row in rows]
+    for item in results:
+        positions = conn.execute("SELECT position FROM candidate_desired_positions WHERE user_id=? ORDER BY sort_order, position", (item["profile_user_id"],)).fetchall()
+        item["desired_positions"] = [row["position"] for row in positions]
+    return results
 
 
 def create_candidate_invitation(employer_user_id, candidate_user_id, vacancy_id, note=""):
