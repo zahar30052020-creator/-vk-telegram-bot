@@ -278,16 +278,28 @@ class PlatformCoreTests(unittest.TestCase):
             "private-invite@example.com", "StrongPassword123", "candidate",
             display_name="Скрытый"
         )
-        employer = platform_core.create_web_account(
+        verified_employer = platform_core.create_web_account(
+            "verified-invite@example.com", "StrongPassword123", "employer",
+            company_name="ООО Проверено", contact_name="HR"
+        )
+        verified_id = platform_core.web_employer_dashboard(verified_employer["user_id"])["employer"]["id"]
+        platform_core.verify_employer(999, verified_id)
+        vacancy_id = platform_core.create_web_vacancy(
+            verified_employer["user_id"], "Оператор", "Саранск", "Смена"
+        )
+        platform_core.moderate_vacancy(999, vacancy_id, "active")
+        with self.assertRaises(ValueError):
+            platform_core.create_candidate_invitation(
+                verified_employer["user_id"], candidate["user_id"], vacancy_id
+            )
+        unverified_employer = platform_core.create_web_account(
             "unverified-invite@example.com", "StrongPassword123", "employer",
             company_name="ООО Не проверено", contact_name="HR"
         )
-        employer_id = platform_core.web_employer_dashboard(employer["user_id"])["employer"]["id"]
-        vacancy_id = platform_core.create_web_vacancy(
-            employer["user_id"], "Оператор", "Саранск", "Смена"
-        ) if False else None
         with self.assertRaises(ValueError):
-            platform_core.create_candidate_invitation(employer["user_id"], candidate["user_id"], 1)
+            platform_core.create_candidate_invitation(
+                unverified_employer["user_id"], candidate["user_id"], vacancy_id
+            )
 
     def test_web_employer_can_search_only_opted_in_candidate_profiles(self):
         candidate = platform_core.create_web_account(
