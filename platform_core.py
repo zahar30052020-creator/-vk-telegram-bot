@@ -420,3 +420,108 @@ def clear_onboarding_flow(channel_user_id):
             "DELETE FROM onboarding_flows WHERE channel='telegram' AND channel_user_id=?",
             (str(channel_user_id),),
         )
+
+
+def set_candidate_visibility(channel_user_id, visibility):
+    if visibility not in {"private", "employers"}:
+        raise ValueError("Выберите private или employers.")
+    user = get_or_create_user("telegram", channel_user_id, "candidate")
+    with connect() as conn:
+        cur = conn.execute(
+            "UPDATE candidate_profiles SET visibility=?, updated_at=CURRENT_TIMESTAMP WHERE user_id=?",
+            (visibility, user["id"]),
+        )
+        if not cur.rowcount:
+            raise ValueError("Сначала создайте анкету соискателя командой /candidate.")
+    return visibility
+
+
+def candidate_dashboard(channel_user_id):
+    user = get_or_create_user("telegram", channel_user_id, "candidate")
+    with connect() as conn:
+        profile = conn.execute(
+            """SELECT display_name, city, desired_salary_min, skills_text,
+                      experience_text, visibility, updated_at
+               FROM candidate_profiles WHERE user_id=?""",
+            (user["id"],),
+        ).fetchone()
+        counts = conn.execute(
+            """SELECT COUNT(*) AS total,
+                      SUM(CASE WHEN status='new' THEN 1 ELSE 0 END) AS new_count,
+                      SUM(CASE WHEN status='interview' THEN 1 ELSE 0 END) AS interview_count
+               FROM applications WHERE candidate_user_id=?""",
+            (user["id"],),
+        ).fetchone()
+    return {"profile": dict(profile) if profile else None, "applications": dict(counts)}
+
+
+def employer_dashboard(channel_user_id):
+    user = get_or_create_user("telegram", channel_user_id, "employer")
+    with connect() as conn:
+        employer = conn.execute(
+            """SELECT id, company_name, contact_name, verification_status
+               FROM employer_profiles WHERE user_id=?""",
+            (user["id"],),
+        ).fetchone()
+        if not employer:
+            return {"employer": None, "vacancies": {}, "applications": 0}
+        counts = conn.execute(
+            """SELECT COUNT(*) AS total,
+                      SUM(CASE WHEN status='active' THEN 1 ELSE 0 END) AS active_count,
+                      SUM(CASE WHEN status='pending' THEN 1 ELSE 0 END) AS pending_count,
+                      SUM(CASE WHEN status='paused' THEN 1 ELSE 0 END) AS paused_count,
+                      SUM(CASE WHEN status='closed' THEN 1 ELSE 0 END) AS closed_count
+               FROM vacancies WHERE employer_id=?""",
+            (employer["id"],),
+        ).fetchone()
+        applications = conn.execute(
+            """SELECT COUNT(*) FROM applications a JOIN vacancies v ON v.id=a.vacancy_id
+               WHERE v.employer_id=?""",
+            (employer["id"],),
+        ).fetchone()[0]
+    return {"employer": dict(employer), "vacancies": dict(counts), "applications": applications}
+
+
+def employer_vacancies(channel_user_id, limit=30):
+    user = get_or_create_user("telegram", channel_user_id, "employer")
+    with connect() as conn:
+        rows = conn.execute(
+            """SELECT v.id, v.title, v.city, v.status, v.salary_min, v.salary_max,
+                      COUNT(a.id) AS applications
+               FROM vacancies v JOIN employer_profiles e ON e.id=v.employer_id
+               LEFT JOIN applications a ON a.vacancy_id=v.id
+               WHERE e.user_id=?
+               GROUP BY v.id ORDER BY v.created_at DESC LIMIT ?""",
+            (user["id"], max(1, min(int(limit), 50))),
+        ).fetchall()
+    return [dict(row) for row in rows]
+
+
+def search_visible_candidates(employer_channel_user_id, city="", limit=20):
+    user = get_or_create_user("telegram", employer_channel_user_id, "employer")
+    with connect() as conn:
+        employer = conn.execute(
+            "SELECT verification_status FROM employer_profiles WHERE user_id=?",
+            (user["id"],),
+        ).fetchone()
+        if not employer or employer["verification_status"] != "verified":
+            raise ValueError("Поиск анкет доступен только подтверждённым работодателям.")
+        if city:
+            rows = conn.execute(
+                """SELECT cp.display_name, cp.city, cp.desired_salary_min,
+                          cp.skills_text, cp.experience_text
+                   FROM candidate_profiles cp JOIN platform_users u ON u.id=cp.user_id
+                   WHERE cp.visibility='employers' AND cp.city LIKE ?
+                   ORDER BY cp.updated_at DESC LIMIT ?""",
+                (f"%{city[:100]}%", max(1, min(int(limit), 30))),
+            ).fetchall()
+        else:
+            rows = conn.execute(
+                """SELECT cp.display_name, cp.city, cp.desired_salary_min,
+                          cp.skills_text, cp.experience_text
+                   FROM candidate_profiles cp JOIN platform_users u ON u.id=cp.user_id
+                   WHERE cp.visibility='employers'
+                   ORDER BY cp.updated_at DESC LIMIT ?""",
+                (max(1, min(int(limit), 30)),),
+            ).fetchall()
+    return [dict(row) for row in rows]

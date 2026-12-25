@@ -131,5 +131,26 @@ class PlatformCoreTests(unittest.TestCase):
             platform_core.set_onboarding_flow(777, "unknown")
 
 
+    def test_candidate_visibility_is_opt_in_and_verified_employer_only(self):
+        platform_core.save_candidate(601, "Анна", "Саранск", 50000, "касса", "2 года")
+        platform_core.save_employer(602, "ООО Работодатель", "Иван")
+        with self.assertRaises(ValueError):
+            platform_core.search_visible_candidates(602, "Саранск")
+        platform_core.verify_employer(902, 1)
+        self.assertEqual(platform_core.search_visible_candidates(602, "Саранск"), [])
+        platform_core.set_candidate_visibility(601, "employers")
+        found = platform_core.search_visible_candidates(602, "Саранск")
+        self.assertEqual(found[0]["display_name"], "Анна")
+        self.assertNotIn("channel_user_id", found[0])
+
+    def test_employer_dashboard_shows_only_own_vacancies(self):
+        platform_core.save_employer(610, "Компания А", "А")
+        platform_core.create_vacancy(610, "Кладовщик", "Саранск", "Смена")
+        platform_core.save_employer(611, "Компания Б", "Б")
+        platform_core.create_vacancy(611, "Водитель", "Пенза", "Рейс")
+        self.assertEqual([x["title"] for x in platform_core.employer_vacancies(610)], ["Кладовщик"])
+        self.assertEqual(platform_core.employer_dashboard(610)["vacancies"]["total"], 1)
+
+
 if __name__ == "__main__":
     unittest.main()
