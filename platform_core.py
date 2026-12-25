@@ -583,7 +583,7 @@ def verify_employer(admin_channel_user_id, employer_id):
                VALUES (?, 'employer', ?, 'verified')""",
             (admin["id"], employer_id),
         )
-        return str(row["channel_user_id"]) if row["channel"] == "telegram" else None if row["channel"] == "telegram" else None
+        return str(row["channel_user_id"]) if row["channel"] == "telegram" else None
 
 
 def moderation_queue():
@@ -630,7 +630,7 @@ def reject_employer(admin_channel_user_id, employer_id):
                VALUES (?, 'employer', ?, 'rejected')""",
             (admin["id"], employer_id),
         )
-        return str(row["channel_user_id"])
+        return str(row["channel_user_id"]) if row["channel"] == "telegram" else None
 
 
 def get_active_vacancy(vacancy_id):
