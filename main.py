@@ -689,7 +689,7 @@ MENU_COMMANDS = {
     "👤 Анкета": "/candidate",
     "🏢 Компания": "/employer",
     "➕ Вакансия": "/newvacancy",
-    "📨 Мои отклики": "/myapplications",
+    "📨 Отклики": "/myapplications",
     "📥 Входящие": "/applications",
     "📊 Кабинет": "/cabinet",
     "🔍 Кандидаты": "/findcandidates",
@@ -1906,6 +1906,10 @@ def configure_telegram_commands():
         {"command": "platform", "description": "О платформе"},
         {"command": "login", "description": "Подключить VK"},
         {"command": "search", "description": "Поиск VK-сообществ"},
+        {"command": "matches", "description": "Подбор вакансий или кандидатов"},
+        {"command": "matchcandidates", "description": "Найти подходящие анкеты"},
+        {"command": "myvacancies", "description": "Мои вакансии"},
+        {"command": "cabinet", "description": "Мой кабинет"},
     ]
     try:
         requests.post(f"{API}/setMyCommands", json={"commands": commands}, timeout=15).raise_for_status()
