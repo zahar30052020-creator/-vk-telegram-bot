@@ -241,6 +241,12 @@ def init_platform_db():
         );
         CREATE INDEX IF NOT EXISTS idx_user_notifications_unread
             ON user_notifications(user_id, read_at, created_at);
+        CREATE TABLE IF NOT EXISTS ai_drafts (
+            user_id INTEGER PRIMARY KEY REFERENCES platform_users(id) ON DELETE CASCADE,
+            role TEXT NOT NULL CHECK(role IN ('candidate','employer')),
+            payload TEXT NOT NULL,
+            updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        );
         CREATE TABLE IF NOT EXISTS moderation_events (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             actor_user_id INTEGER REFERENCES platform_users(id) ON DELETE SET NULL,
