@@ -927,6 +927,7 @@ def web_candidate_portal():
                     request.form.get("skills_text", ""),
                     request.form.get("experience_text", ""),
                     request.form.get("visibility", "private"),
+                    request.form.get("employment_type", ""),
                 )
                 notice = "Анкета сохранена."
             elif action == "favorite":
