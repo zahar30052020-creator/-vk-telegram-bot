@@ -2458,9 +2458,9 @@ def search_web_visible_candidates(user_id, city="", query="", employment_type=""
             clauses.append("LOWER(cp.city) LIKE LOWER(?)")
             params.append(f"%{city.strip()[:100]}%")
         if query:
-            clauses.append("(LOWER(cp.skills_text) LIKE LOWER(?) OR LOWER(cp.experience_text) LIKE LOWER(?) OR LOWER(cp.display_name) LIKE LOWER(?) OR LOWER(COALESCE(d.desired_position,'')) LIKE LOWER(?) OR LOWER(COALESCE(d.specialization,'')) LIKE LOWER(?))")
+            clauses.append("(LOWER(cp.skills_text) LIKE LOWER(?) OR LOWER(cp.experience_text) LIKE LOWER(?) OR LOWER(cp.display_name) LIKE LOWER(?) OR LOWER(COALESCE(d.desired_position,'')) LIKE LOWER(?) OR LOWER(COALESCE(d.specialization,'')) LIKE LOWER(?) OR EXISTS (SELECT 1 FROM candidate_desired_positions cdp WHERE cdp.user_id=cp.user_id AND LOWER(cdp.position) LIKE LOWER(?)) OR COALESCE(wp.open_to_any,0)=1)")
             term = f"%{query.strip()[:100]}%"
-            params.extend([term, term, term, term, term])
+            params.extend([term, term, term, term, term, term])
         if employment_type:
             clauses.append("LOWER(cp.employment_type) LIKE LOWER(?)")
             params.append(f"%{employment_type.strip()[:120]}%")
@@ -2473,15 +2473,22 @@ def search_web_visible_candidates(user_id, city="", query="", employment_type=""
             "COALESCE(d.desired_position, '') AS desired_position, "
             "COALESCE(d.profession_area, '') AS profession_area, "
             "COALESCE(d.specialization, '') AS specialization, "
+            "COALESCE(wp.open_to_any,0) AS open_to_any, "
             "CASE WHEN COALESCE(d.photo_data, '')<>'' THEN 1 ELSE 0 END AS has_photo "
             "FROM candidate_profiles cp JOIN platform_users u ON u.id=cp.user_id "
             "LEFT JOIN candidate_resume_details d ON d.user_id=cp.user_id "
+            "LEFT JOIN candidate_work_preferences wp ON wp.user_id=cp.user_id "
             "WHERE u.channel='web' AND " + " AND ".join(clauses) +
             " ORDER BY cp.updated_at DESC LIMIT ?"
         )
         params.append(limit)
         rows = conn.execute(sql, tuple(params)).fetchall()
-    return [dict(row) for row in rows]
+    results = [dict(row) for row in rows]
+    with connect() as conn:
+        for item in results:
+            positions = conn.execute("SELECT position FROM candidate_desired_positions WHERE user_id=? ORDER BY sort_order, position", (item["profile_user_id"],)).fetchall()
+            item["desired_positions"] = [row["position"] for row in positions]
+    return results
 
 
 def create_candidate_invitation(employer_user_id, candidate_user_id, vacancy_id, note=""):
