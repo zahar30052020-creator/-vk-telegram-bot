@@ -1056,6 +1056,8 @@ def web_register():
         password = request.form.get("password", "")
         if password != request.form.get("password_confirm", ""):
             error = "Пароли не совпадают."
+        elif not request.form.get("phone", "").strip():
+            error = "Укажите номер телефона."
         else:
             try:
                 desired_position = request.form.get("desired_position", "").strip()
@@ -1070,6 +1072,7 @@ def web_register():
                     company_name=request.form.get("company_name", ""),
                     contact_name=request.form.get("contact_name", ""),
                     desired_position=desired_position,
+                    phone=request.form.get('phone', ''),
                 )
                 session.clear()
                 session["web_user_id"] = account["user_id"]
