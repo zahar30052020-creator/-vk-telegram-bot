@@ -26,4 +26,4 @@
 {% else %}<h3>{{ item.display_name or 'Соискатель' }}</h3><p>{{ item.city or 'Город не указан' }}{% if item.desired_salary_min %} · желаемая зарплата от {{ item.desired_salary_min }} ₽{% endif %}</p>{% if item.employment_type %}<p>Занятость: {{ item.employment_type }}</p>{% endif %}{% if item.skills_text %}<p><b>Навыки:</b> {{ item.skills_text }}</p>{% endif %}{% if item.experience_text %}<p><b>Опыт:</b> {{ item.experience_text }}</p>{% endif %}<p class="ai-tag">Анкета открыта владельцем для подтверждённых работодателей. Контактные данные скрыты.</p>{% endif %}
 </article>{% endfor %}
 {% elif request.method=='POST' and not error %}<div class="ai-result"><h3>Пока нет подходящих результатов</h3><p>Измените запрос или вернитесь к обычному каталогу.</p><a href="/">Открыть все вакансии →</a></div>{% endif %}
-</main></body></html>
+</main><script src="/static/city-detect.js" defer></script></body><script src="/static/city-detect.js" defer></script></html>
