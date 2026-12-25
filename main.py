@@ -674,9 +674,9 @@ MAIN_MENU = {
     "keyboard": [
         [{"text": "🔎 Работа"}, {"text": "👤 Анкета"}],
         [{"text": "🏢 Компания"}, {"text": "➕ Вакансия"}],
-        [{"text": "📨 Мои отклики"}, {"text": "📥 Входящие"}],
+        [{"text": "📨 Отклики"}, {"text": "📥 Входящие"}],
         [{"text": "📊 Кабинет"}, {"text": "🔍 Кандидаты"}],
-        [{"text": "🤖 Помощник"}]
+        [{"text": "🌐 Сайт"}, {"text": "🤖 Помощник"}]
     ],
     "resize_keyboard": True,
     "is_persistent": True,
@@ -693,6 +693,7 @@ MENU_COMMANDS = {
     "📥 Входящие": "/applications",
     "📊 Кабинет": "/cabinet",
     "🔍 Кандидаты": "/findcandidates",
+    "🌐 Сайт": "/site",
     "🤖 Помощник": "/ai"
 }
 
@@ -1307,6 +1308,10 @@ def webhook():
     is_admin = str(user_id) in admin_ids and valid_webhook
 
     if not chat_id:
+        return "ok", 200
+
+    if command == "/site":
+        send(chat_id, "Откройте «Работа рядом»: https://vk-telegram-bot-r7cg.onrender.com", reply_markup=MAIN_MENU)
         return "ok", 200
 
     document = message.get("document")
