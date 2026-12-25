@@ -1837,7 +1837,7 @@ def get_active_vacancy(vacancy_id):
             """SELECT v.id, v.title, v.city, v.description, v.salary_min, v.salary_max,
                       v.schedule, v.employment_type, v.created_at,
                       COALESCE(f.confirmed_at, v.created_at) AS confirmed_at,
-                      e.company_name, e.verification_status
+                      e.id AS employer_id, e.company_name, e.verification_status
                FROM vacancies v LEFT JOIN employer_profiles e ON e.id=v.employer_id
                LEFT JOIN vacancy_freshness f ON f.vacancy_id=v.id
                WHERE v.id=? AND v.status='active'""",
