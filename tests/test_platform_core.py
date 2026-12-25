@@ -62,6 +62,29 @@ class PlatformCoreTests(unittest.TestCase):
         self.assertEqual(row["desired_position"], "Врач-терапевт")
         self.assertEqual(row["profession_area"], "Медицина, фармацевтика")
 
+    def test_web_account_phone_is_normalized_and_unique(self):
+        account = platform_core.create_web_account(
+            "phone-one@example.com", "StrongPassword123", "candidate",
+            display_name="Первый", phone="8 900 123-45-67"
+        )
+        with platform_core.connect() as conn:
+            phone = conn.execute(
+                "SELECT phone_e164, verified FROM web_account_phones WHERE user_id=?",
+                (account["user_id"],),
+            ).fetchone()
+        self.assertEqual(phone["phone_e164"], "+79001234567")
+        self.assertEqual(phone["verified"], 0)
+        with self.assertRaisesRegex(ValueError, "уже используется"):
+            platform_core.create_web_account(
+                "phone-two@example.com", "StrongPassword123", "candidate",
+                display_name="Второй", phone="+7 900 123-45-67"
+            )
+        with self.assertRaisesRegex(ValueError, "международном формате"):
+            platform_core.create_web_account(
+                "phone-invalid@example.com", "StrongPassword123", "candidate",
+                display_name="Третий", phone="123"
+            )
+
     def test_candidate_application_and_duplicate_protection(self):
         platform_core.save_candidate(101, "Иван", "Саранск", 60000, "Вождение", "2 года")
         with platform_core.connect() as conn:
