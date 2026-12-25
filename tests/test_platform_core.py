@@ -155,6 +155,81 @@ class PlatformCoreTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             platform_core.withdraw_application(701, application_id)
 
+
+    def test_web_candidate_account_authentication_and_private_profile(self):
+        account = platform_core.create_web_account(
+            "candidate@example.com", "StrongPassword123", "candidate",
+            display_name="Мария", city="Саранск"
+        )
+        self.assertEqual(account["role"], "candidate")
+        self.assertEqual(platform_core.authenticate_web_account(
+            "CANDIDATE@example.com", "StrongPassword123"
+        )["user_id"], account["user_id"])
+        self.assertIsNone(platform_core.authenticate_web_account(
+            "candidate@example.com", "wrong-password"
+        ))
+        dashboard = platform_core.web_candidate_dashboard(account["user_id"])
+        self.assertEqual(dashboard["profile"]["visibility"], "private")
+        self.assertEqual(dashboard["profile"]["display_name"], "Мария")
+
+    def test_web_login_locks_after_repeated_bad_passwords(self):
+        platform_core.create_web_account(
+            "locked@example.com", "StrongPassword123", "candidate"
+        )
+        for _ in range(5):
+            self.assertIsNone(platform_core.authenticate_web_account(
+                "locked@example.com", "wrong-password"
+            ))
+        self.assertIsNone(platform_core.authenticate_web_account(
+            "locked@example.com", "StrongPassword123"
+        ))
+
+    def test_web_account_rejects_invalid_email_and_weak_password(self):
+        with self.assertRaises(ValueError):
+            platform_core.create_web_account("not-an-email", "StrongPassword123", "candidate")
+        with self.assertRaises(ValueError):
+            platform_core.create_web_account("ok@example.com", "short", "candidate")
+
+    def test_web_candidate_can_apply_and_save_vacancy(self):
+        account = platform_core.create_web_account(
+            "worker@example.com", "StrongPassword123", "candidate",
+            display_name="Иван", city="Пенза"
+        )
+        with platform_core.connect() as conn:
+            conn.execute(
+                "INSERT INTO vacancies(title, city, status) VALUES (?, ?, 'active')",
+                ("Водитель", "Пенза"),
+            )
+        application_id = platform_core.apply_web_user(account["user_id"], 1, "Готов выйти")
+        self.assertEqual(application_id, 1)
+        self.assertTrue(platform_core.toggle_saved_vacancy(account["user_id"], 1))
+        data = platform_core.web_candidate_dashboard(account["user_id"])
+        self.assertEqual(data["applications"][0]["status"], "new")
+        self.assertEqual(data["saved"][0]["title"], "Водитель")
+        platform_core.withdraw_web_application(account["user_id"], application_id)
+        self.assertEqual(platform_core.web_candidate_dashboard(account["user_id"])["applications"][0]["status"], "withdrawn")
+
+    def test_web_employer_requires_verification_and_admin_can_verify(self):
+        account = platform_core.create_web_account(
+            "company@example.com", "StrongPassword123", "employer",
+            company_name="ООО Тест", contact_name="Ирина"
+        )
+        employer = platform_core.web_employer_dashboard(account["user_id"])["employer"]
+        self.assertEqual(employer["verification_status"], "pending")
+        with self.assertRaises(ValueError):
+            platform_core.create_web_vacancy(
+                account["user_id"], "Кладовщик", "Саранск", "Работа на складе"
+            )
+        self.assertIsNone(platform_core.verify_employer(999, employer["id"]))
+        self.assertEqual(
+            platform_core.web_employer_dashboard(account["user_id"])["employer"]["verification_status"],
+            "verified"
+        )
+        vacancy_id = platform_core.create_web_vacancy(
+            account["user_id"], "Кладовщик", "Саранск", "Работа на складе"
+        )
+        self.assertEqual(platform_core.moderation_queue()[0]["id"], vacancy_id)
+
     def test_limit_is_bounded(self):
         self.assertEqual(platform_core.list_active_vacancies(limit=500), [])
 
