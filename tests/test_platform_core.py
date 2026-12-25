@@ -117,6 +117,19 @@ class PlatformCoreTests(unittest.TestCase):
     def test_limit_is_bounded(self):
         self.assertEqual(platform_core.list_active_vacancies(limit=500), [])
 
+    def test_onboarding_flow_persists_and_can_be_cleared(self):
+        platform_core.set_onboarding_flow(777, "candidate", 2, {"name": "Иван", "city": "Саранск"})
+        flow = platform_core.get_onboarding_flow(777)
+        self.assertEqual(flow["flow_type"], "candidate")
+        self.assertEqual(flow["step"], 2)
+        self.assertEqual(flow["payload"]["name"], "Иван")
+        platform_core.clear_onboarding_flow(777)
+        self.assertIsNone(platform_core.get_onboarding_flow(777))
+
+    def test_onboarding_rejects_unknown_flow_type(self):
+        with self.assertRaises(ValueError):
+            platform_core.set_onboarding_flow(777, "unknown")
+
 
 if __name__ == "__main__":
     unittest.main()
