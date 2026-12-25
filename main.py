@@ -655,31 +655,26 @@ def export_vk_csv(chat_id):
 
 MAIN_MENU = {
     "keyboard": [
-        [{"text": "🔎 Найти вакансии"}, {"text": "👤 Создать анкету"}],
-        [{"text": "🏢 Я работодатель"}, {"text": "➕ Разместить вакансию"}],
+        [{"text": "🔎 Найти работу"}, {"text": "👤 Создать анкету"}],
+        [{"text": "🏢 Регистрация работодателя"}, {"text": "➕ Разместить вакансию"}],
         [{"text": "📨 Мои отклики"}, {"text": "📥 Отклики работодателя"}],
-        [{"text": "🤖 ИИ-помощник"}, {"text": "🔗 Подключить VK"}],
-        [{"text": "🔍 Поиск VK-групп"}, {"text": "📊 База VK"}]
+        [{"text": "🤖 ИИ-помощник"}]
     ],
     "resize_keyboard": True,
     "is_persistent": True,
-    "input_field_placeholder": "Выберите действие"
+    "input_field_placeholder": "Работа рядом — выберите действие"
 }
 
 
 MENU_COMMANDS = {
-    "🔎 Найти вакансии": "/jobs",
+    "🔎 Найти работу": "/jobs",
     "👤 Создать анкету": "/candidate",
-    "🏢 Я работодатель": "/employer",
+    "🏢 Регистрация работодателя": "/employer",
     "➕ Разместить вакансию": "/newvacancy",
     "📨 Мои отклики": "/myapplications",
     "📥 Отклики работодателя": "/applications",
-    "🤖 ИИ-помощник": "/ai",
-    "🔗 Подключить VK": "/login",
-    "🔍 Поиск VK-групп": "/search",
-    "📊 База VK": "/database"
+    "🤖 ИИ-помощник": "/ai"
 }
-
 
 def send(chat_id, text, reply_markup=None):
     try:
