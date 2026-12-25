@@ -854,6 +854,22 @@ class PlatformCoreTests(unittest.TestCase):
         self.assertIn("Сохранить как PDF".encode("utf-8"), response.data)
         self.assertIn("Мария Иванова".encode("utf-8"), response.data)
 
+    def test_telegram_vacancy_creation_and_admin_approval_reject_military_recruitment(self):
+        platform_core.save_employer(88001, "ООО Тест", "Иван")
+        with self.assertRaisesRegex(ValueError, "не принимаются"):
+            platform_core.create_vacancy(
+                88001, "Набор по контракту", "Москва",
+                "Военная служба, СВО.",
+            )
+        with platform_core.connect() as conn:
+            cur = conn.execute(
+                "INSERT INTO vacancies (title, city, description, status) VALUES (?, ?, ?, 'pending') RETURNING id",
+                ("Оператор ПВО", "Москва", "Работа в подразделении"),
+            )
+            vacancy_id = cur.fetchone()["id"]
+        with self.assertRaisesRegex(ValueError, "не может быть опубликована"):
+            platform_core.moderate_vacancy(88002, vacancy_id, "active")
+
     def test_limit_is_bounded(self):
         self.assertEqual(platform_core.list_active_vacancies(limit=500), [])
 
