@@ -100,3 +100,34 @@ article p,.muted,.description{overflow-wrap:anywhere}
 .registration-card :is(a,.registration-login a){color:#D92D20}
 .registration-card .profession-option{color:#344054}
 .registration-card .profession-option:hover,.registration-card .profession-option.is-active{color:#B42318}
+
+
+/* Registration palette lock: prevent stale/legacy green theme rules from leaking into this page. */
+body.auth-page .registration-card,
+body.auth-page .registration-card :is(h1,h2,p,label,.form-section-title,.muted,.field-hint,.registration-footnote,.registration-login,.profession-option,.profession-vacancies,.profession-vacancy-list span) {
+  color: #20242C !important;
+}
+body.auth-page .registration-card :is(.muted,.field-hint,.registration-footnote,.registration-login,.profession-vacancy-list span) {
+  color: #667085 !important;
+}
+body.auth-page .registration-card a,
+body.auth-page .registration-card .registration-login a {
+  color: #D92D20 !important;
+}
+body.auth-page .registration-card :is(button,.registration-submit) {
+  background: #D92D20 !important;
+  color: #FFFFFF !important;
+  border-color: #D92D20 !important;
+}
+body.auth-page .registration-card :is(input,select,textarea) {
+  color: #20242C !important;
+  accent-color: #D92D20;
+}
+body.auth-page .registration-card :is(input,select,textarea):focus {
+  border-color: #D92D20 !important;
+  box-shadow: 0 0 0 3px #D92D2016 !important;
+}
+body.auth-page .registration-card .registration-kicker {
+  background: #FCE8E6 !important;
+  color: #B42318 !important;
+}
