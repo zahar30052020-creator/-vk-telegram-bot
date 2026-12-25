@@ -20,7 +20,8 @@ from platform_core import (platform_bp, init_platform_db, list_active_vacancies,
     save_candidate, save_employer, create_vacancy, apply_to_vacancy,
     moderate_vacancy, verify_employer, moderation_queue,
     employer_applications, candidate_applications, update_application_status,
-    application_employer_recipient, delete_candidate_profile)
+    application_employer_recipient, delete_candidate_profile,
+    set_onboarding_flow, get_onboarding_flow, clear_onboarding_flow)
 
 app = Flask(__name__)
 app.register_blueprint(platform_bp)
@@ -798,6 +799,89 @@ def webhook():
         import_vk_csv(chat_id, document.get("file_id"))
         return "ok", 200
 
+    # Multi-step onboarding is persisted in the platform database, so a bot
+    # restart does not discard an unfinished candidate/employer/vacancy form.
+    active_flow = get_onboarding_flow(user_id)
+    if command == "/cancel" and active_flow:
+        clear_onboarding_flow(user_id)
+        send(chat_id, "Заполнение отменено. Главное меню: /start", reply_markup=MAIN_MENU)
+        return "ok", 200
+    if active_flow and command and not command.startswith("/"):
+        pass
+    elif active_flow and command.startswith("/"):
+        clear_onboarding_flow(user_id)
+        active_flow = None
+
+    if active_flow and not command.startswith("/"):
+        flow_type = active_flow["flow_type"]
+        step = int(active_flow["step"])
+        payload = active_flow["payload"]
+        value = command.strip()
+        fields = {
+            "candidate": [
+                ("name", "Как вас зовут? Напишите имя."),
+                ("city", "В каком городе ищете работу?"),
+                ("salary", "Желаемая зарплата в рублях? Напишите число или 0, если не принципиально."),
+                ("skills", "Какие у вас навыки? Можно перечислить через запятую."),
+                ("experience", "Опишите опыт работы или напишите «без опыта»."),
+            ],
+            "employer": [
+                ("company", "Название компании или ИП?"),
+                ("contact", "Имя контактного лица?"),
+            ],
+            "vacancy": [
+                ("title", "Кого ищете? Напишите должность."),
+                ("city", "В каком городе вакансия?"),
+                ("salary_min", "Зарплата ОТ в рублях. Если не указывать — 0."),
+                ("salary_max", "Зарплата ДО в рублях. Если не указывать — 0."),
+                ("description", "Опишите обязанности, требования и условия работы."),
+            ],
+        }
+        sequence = fields[flow_type]
+        key, _ = sequence[step]
+        if not value:
+            send(chat_id, "Ответ не должен быть пустым. Или /cancel для отмены.")
+            return "ok", 200
+        if key in {"salary", "salary_min", "salary_max"}:
+            try:
+                number = int(value.replace(" ", "").replace("₽", ""))
+                if number < 0:
+                    raise ValueError()
+                payload[key] = number or None
+            except ValueError:
+                send(chat_id, "Введите целое число в рублях или 0.")
+                return "ok", 200
+        else:
+            payload[key] = value[:4000]
+        step += 1
+        if step < len(sequence):
+            set_onboarding_flow(user_id, flow_type, step, payload)
+            send(chat_id, sequence[step][1] + "\\n\\n/cancel — отменить заполнение.")
+            return "ok", 200
+        try:
+            if flow_type == "candidate":
+                save_candidate(user_id, payload["name"], payload["city"], payload.get("salary"),
+                               payload.get("skills", ""), payload.get("experience", ""))
+                result = "Анкета сохранена. Она закрыта от работодателей по умолчанию. Найти работу: /jobs."
+            elif flow_type == "employer":
+                employer_id = save_employer(user_id, payload["company"], payload["contact"])
+                result = f"Заявка работодателя создана. ID: {employer_id}. Статус: ожидает проверки."
+            else:
+                low, high = payload.get("salary_min"), payload.get("salary_max")
+                if low is not None and high is not None and low > high:
+                    set_onboarding_flow(user_id, flow_type, 2, payload)
+                    send(chat_id, "Зарплата ОТ не может быть выше зарплаты ДО. Введите зарплату ОТ заново.")
+                    return "ok", 200
+                vacancy_id = create_vacancy(user_id, payload["title"], payload["city"],
+                                            payload["description"], low, high)
+                result = f"Вакансия №{vacancy_id} отправлена на проверку. До одобрения она не появится в каталоге."
+            clear_onboarding_flow(user_id)
+            send(chat_id, result, reply_markup=MAIN_MENU)
+        except ValueError as error:
+            clear_onboarding_flow(user_id)
+            send(chat_id, str(error) + "\\nНачните заново через меню.", reply_markup=MAIN_MENU)
+        return "ok", 200
+
     if command.startswith("/ai"):
         question = command[len("/ai"):].strip()
         if not question:
@@ -837,6 +921,10 @@ def webhook():
 
     elif command.startswith("/candidate"):
         parts = [part.strip() for part in command[len("/candidate"):].split("|")]
+        if not command[len("/candidate"):].strip():
+            set_onboarding_flow(user_id, "candidate", 0, {})
+            send(chat_id, "Создадим анкету по шагам.\n\nКак вас зовут?\n/cancel — отменить.")
+            return "ok", 200
         if len(parts) < 2 or not parts[0] or not parts[1]:
             send(chat_id, "Формат анкеты:\n/candidate Имя | Город | Желаемая зарплата | Навыки | Опыт\nКонтакты остаются закрытыми.")
         else:
@@ -851,6 +939,10 @@ def webhook():
 
     elif command.startswith("/employer"):
         parts = [part.strip() for part in command[len("/employer"):].split("|")]
+        if not command[len("/employer"):].strip():
+            set_onboarding_flow(user_id, "employer", 0, {})
+            send(chat_id, "Регистрация работодателя.\n\nНазвание компании или ИП?\n/cancel — отменить.")
+            return "ok", 200
         if len(parts) < 1 or not parts[0]:
             send(chat_id, "Формат: /employer Название компании | Контактное лицо")
         else:
@@ -859,6 +951,10 @@ def webhook():
 
     elif command.startswith("/newvacancy"):
         parts = [part.strip() for part in command[len("/newvacancy"):].split("|")]
+        if not command[len("/newvacancy"):].strip():
+            set_onboarding_flow(user_id, "vacancy", 0, {})
+            send(chat_id, "Создадим вакансию по шагам.\n\nКого ищете? Напишите должность.\n/cancel — отменить.")
+            return "ok", 200
         if len(parts) < 5 or not parts[0] or not parts[1] or not parts[4]:
             send(chat_id, "Формат:\n/newvacancy Должность | Город | Зарплата от | Зарплата до | Описание")
         else:
