@@ -177,8 +177,7 @@ def vk_request(method, params):
         if code == 5:
             raise Exception(
                 "Токен VK недействителен или истёк. "
-                "Подключи VK заново командой /login."
-            )
+                "Подключи VK заново командой /login."            )
 
         if code in (6, 9, 29):
             raise Exception(
@@ -357,8 +356,7 @@ class SearchResultParser(HTMLParser):
 
 
 def extract_vk_urls(urls):
-    found = []
-    for href in urls:
+    found = []    for href in urls:
         parsed = urlparse(href)
         host = (parsed.netloc or "").lower()
         if host not in ("vk.com", "www.vk.com", "m.vk.com"):
@@ -537,7 +535,6 @@ def search_worker(chat_id, terms):
             else:
                 send(chat_id, "По выполненным запросам сообщества не найдены.")
             return
-
         ids = list(all_groups.keys())
         details = get_group_details(ids)
 
@@ -654,15 +651,46 @@ def export_vk_csv(chat_id):
     if not response.ok:
         send(chat_id, "Не удалось отправить CSV. Попробуй ещё раз.")
 
-def send(chat_id, text):
+MAIN_MENU = {
+    "keyboard": [
+        [{"text": "🔎 Найти вакансии"}, {"text": "👤 Создать анкету"}],
+        [{"text": "🏢 Я работодатель"}, {"text": "➕ Разместить вакансию"}],
+        [{"text": "📨 Мои отклики"}, {"text": "📥 Отклики работодателя"}],
+        [{"text": "🤖 ИИ-помощник"}, {"text": "🔗 Подключить VK"}],
+        [{"text": "🔍 Поиск VK-групп"}, {"text": "📊 База VK"}]
+    ],
+    "resize_keyboard": True,
+    "is_persistent": True,
+    "input_field_placeholder": "Выберите действие"
+}
+
+
+MENU_COMMANDS = {
+    "🔎 Найти вакансии": "/jobs",
+    "👤 Создать анкету": "/candidate",
+    "🏢 Я работодатель": "/employer",
+    "➕ Разместить вакансию": "/newvacancy",
+    "📨 Мои отклики": "/myapplications",
+    "📥 Отклики работодателя": "/applications",
+    "🤖 ИИ-помощник": "/ai",
+    "🔗 Подключить VK": "/login",
+    "🔍 Поиск VK-групп": "/search",
+    "📊 База VK": "/database"
+}
+
+
+def send(chat_id, text, reply_markup=None):
     try:
+        payload = {
+            "chat_id": chat_id,
+            "text": text,
+            "disable_web_page_preview": True
+        }
+        if reply_markup is not None:
+            payload["reply_markup"] = reply_markup
         requests.post(
             f"{API}/sendMessage",
-            json={
-                "chat_id": chat_id,
-                "text": text,
-                "disable_web_page_preview": True
-            },
+            json=payload,
             timeout=20
         )
     except Exception:
@@ -717,8 +745,7 @@ def callback():
         "code": code,
         "code_verifier": session["verifier"],
         "redirect_uri": VK_REDIRECT_URI,
-        "client_id": VK_CLIENT_ID,
-        "device_id": device_id,
+        "client_id": VK_CLIENT_ID,        "device_id": device_id,
         "state": state
     }
 
@@ -760,6 +787,7 @@ def webhook():
     chat_id = message.get("chat", {}).get("id")
     user_id = message.get("from", {}).get("id") or chat_id
     command = (message.get("text") or "").strip()
+    command = MENU_COMMANDS.get(command, command)
     admin_ids = {value.strip() for value in os.environ.get("ADMIN_TELEGRAM_IDS", "").split(",") if value.strip()}
     webhook_secret = os.environ.get("TELEGRAM_WEBHOOK_SECRET", "")
     valid_webhook = bool(webhook_secret) and request.headers.get("X-Telegram-Bot-Api-Secret-Token") == webhook_secret
@@ -897,8 +925,7 @@ def webhook():
             if not queue:
                 send(chat_id, "Очередь модерации пуста.")
             else:
-                for item in queue:
-                    send(chat_id, f"Вакансия #{item['id']}: {item['title']}\n{item['company_name'] or 'Компания не указана'} · {item['city']}\nРаботодатель: {item['verification_status']}\n/verify {item['employer_id']} — подтвердить работодателя\n/approve {item['id']} — опубликовать после проверки\n/reject {item['id']} — отклонить")
+                for item in queue:                    send(chat_id, f"Вакансия #{item['id']}: {item['title']}\n{item['company_name'] or 'Компания не указана'} · {item['city']}\nРаботодатель: {item['verification_status']}\n/verify {item['employer_id']} — подтвердить работодателя\n/approve {item['id']} — опубликовать после проверки\n/reject {item['id']} — отклонить")
 
     elif command.startswith("/verify"):
         if not is_admin:
@@ -948,7 +975,8 @@ def webhook():
             "/export — выгрузить общий CSV-каталог\n\n"
             "Работодателям: сначала /employer, затем /newvacancy.\n"
             "Соискателям: /candidate, затем /jobs и /apply ID.\n\n"
-            "Пришли CSV из TargetHunter прямо сюда — бот объединит ссылки и уберёт дубли."
+            "Пришли CSV из TargetHunter прямо сюда — бот объединит ссылки и уберёт дубли.",
+            reply_markup=MAIN_MENU
         )
 
     elif command.startswith("/login"):
@@ -1053,6 +1081,7 @@ def configure_telegram_commands():
         return
     commands = [
         {"command": "start", "description": "Главное меню"},
+        {"command": "ai", "description": "ИИ-помощник"},
         {"command": "jobs", "description": "Найти опубликованные вакансии"},
         {"command": "candidate", "description": "Создать анкету соискателя"},
         {"command": "employer", "description": "Зарегистрировать работодателя"},
@@ -1077,8 +1106,7 @@ configure_telegram_commands()
 
 
 def configure_telegram_webhook():
-    public_url = os.environ.get("WEBHOOK_PUBLIC_URL", "").strip()
-    secret = os.environ.get("TELEGRAM_WEBHOOK_SECRET", "")
+    public_url = os.environ.get("WEBHOOK_PUBLIC_URL", "").strip()    secret = os.environ.get("TELEGRAM_WEBHOOK_SECRET", "")
     if not TOKEN or not public_url or not secret:
         return
     try:
