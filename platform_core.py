@@ -837,7 +837,8 @@ def create_web_account(email, password, role, display_name="", city="", company_
         raise ValueError("Пароль должен содержать от 10 до 128 символов.")
     if role not in {"candidate", "employer"}:
         raise ValueError("Выберите тип аккаунта.")
-    phone = normalize_phone_number(phone)
+    # Public registration requires a phone in main.py; internal callers may omit it.
+    phone = normalize_phone_number(phone) if (phone or "").strip() else ""
     desired_position = (desired_position or "").strip()
     if role == "candidate" and desired_position and not is_valid_candidate_profession(desired_position):
         raise ValueError("Выберите профессию из предложенного списка.")
@@ -873,12 +874,13 @@ def create_web_account(email, password, role, display_name="", city="", company_
             "INSERT INTO web_accounts(user_id, email, password_hash) VALUES (?, ?, ?)",
             (user["id"], email, _password_digest(password)),
         )
-        try:
-            conn.execute("INSERT INTO web_account_phones(user_id, phone_e164, verified) VALUES (?, ?, 0)", (user["id"], phone))
-        except Exception as exc:
-            if "unique" in str(exc).lower() or "duplicate" in str(exc).lower():
-                raise ValueError("Этот номер уже используется другим аккаунтом.") from exc
-            raise
+        if phone:
+            try:
+                conn.execute("INSERT INTO web_account_phones(user_id, phone_e164, verified) VALUES (?, ?, 0)", (user["id"], phone))
+            except Exception as exc:
+                if "unique" in str(exc).lower() or "duplicate" in str(exc).lower():
+                    raise ValueError("Этот номер уже используется другим аккаунтом.") from exc
+                raise
         risk_score, risk_level, reasons = assess_registration_risk(role, email, company_name, contact_name)
         if risk_level != "low":
             conn.execute("INSERT INTO registration_risk_cases(user_id, risk_score, risk_level, reasons) VALUES (?, ?, ?, ?) ON CONFLICT(user_id) DO UPDATE SET risk_score=excluded.risk_score, risk_level=excluded.risk_level, reasons=excluded.reasons, status='pending', created_at=CURRENT_TIMESTAMP", (user["id"], risk_score, risk_level, reasons))
