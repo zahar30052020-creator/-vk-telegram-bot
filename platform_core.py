@@ -769,6 +769,12 @@ def assess_registration_risk(role, email, company_name="", contact_name=""):
         reasons.append("одноразовый почтовый домен")
     if role == "employer":
         normalized_company = "".join(ch for ch in (company_name or "").casefold() if ch.isalnum())
+        if company_name.strip():
+            with connect() as conn:
+                duplicate = conn.execute("SELECT 1 FROM employer_profiles WHERE LOWER(company_name)=LOWER(?) LIMIT 1", (company_name.strip(),)).fetchone()
+            if duplicate:
+                score += 35
+                reasons.append("название организации уже встречается на платформе — нужна проверка связи")
         if len(normalized_company) < 3:
             score += 20
             reasons.append("слишком короткое название организации")
