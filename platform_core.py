@@ -235,7 +235,7 @@ def verify_employer(admin_channel_user_id, employer_id):
 def moderation_queue():
     with connect() as conn:
         rows = conn.execute(
-            """SELECT v.id, v.title, v.city, e.company_name, e.verification_status
+            """SELECT v.id, v.title, v.city, e.id AS employer_id, e.company_name, e.verification_status
                FROM vacancies v LEFT JOIN employer_profiles e ON e.id=v.employer_id
                WHERE v.status='pending' ORDER BY v.created_at ASC LIMIT 50"""
         ).fetchall()
