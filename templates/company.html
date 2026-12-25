@@ -47,7 +47,7 @@
 <article class="review-card">
 <h3>{{ 'Опыт работы' if review.review_type=='work' else 'Собеседование' }} · {{ review.job_title or 'Должность не указана' }}</h3>
 <div class="review-stars">{{ '★' * review.rating }}{{ '☆' * (5-review.rating) }} <b>{{ review.rating }}/5</b></div>
-<p class="muted">{% if review.review_type=='work' %}Период работы: {{ review.employment_period }} · {% endif %}{{ review.created_at[:10] }}</p>
+<p class="muted">{% if review.review_type=='work' %}Период работы (со слов автора): {{ review.employment_period }} · {% endif %}{{ review.created_at[:10] }}</p>
 <p>{{ review.body }}</p>
 <div class="review-columns"><div><b>Плюсы</b><p>{{ review.pros }}</p></div><div><b>Минусы</b><p>{{ review.cons or 'Автор не указал' }}</p></div></div>
 <p><b>Рекомендует компанию:</b> {{ 'Да' if review.recommend else 'Нет' }}</p>
@@ -63,7 +63,7 @@
 <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
 <label>О чём отзыв<select name="review_type" required><option value="work">О работе в компании</option><option value="interview">О собеседовании</option></select></label>
 <label>Ваша должность<input name="job_title" maxlength="160" placeholder="Например, менеджер по продажам"></label>
-<label>Период работы (для отзыва о работе)<input name="employment_period" maxlength="100" placeholder="Например, январь 2024 — март 2025"></label>
+<label>Стаж работы в компании<select name="employment_period"><option value="">Выберите период</option><option>Менее 6 месяцев</option><option>6–12 месяцев</option><option>1–2 года</option><option>3–5 лет</option><option>Более 5 лет</option></select></label>
 <label>Общая оценка<select name="rating" required><option value="">Выберите оценку</option><option value="5">5 — Отлично</option><option value="4">4 — Хорошо</option><option value="3">3 — Нормально</option><option value="2">2 — Плохо</option><option value="1">1 — Очень плохо</option></select></label>
 <label>Плюсы<textarea name="pros" minlength="15" maxlength="2000" required placeholder="Что было хорошего? Не менее 15 символов."></textarea></label>
 <label>Минусы<textarea name="cons" maxlength="2000" placeholder="Что можно улучшить?"></textarea></label>
