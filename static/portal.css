@@ -143,3 +143,24 @@ body.auth-page .registration-card .registration-kicker {
 .profession-picker .profession-option:hover,
 .profession-picker .profession-option.is-active{background:#FCE8E6!important;color:#B42318!important;box-shadow:none!important;transform:none!important}
 .profession-options .profession-option-empty{background:#FFFFFF!important;color:#667085!important}
+
+
+/* Keep profession suggestions white even inside the registration card's red button theme. */
+body.auth-page .registration-card .profession-options .profession-option,
+body.auth-page .registration-card .profession-picker .profession-option {
+  background: #FFFFFF !important;
+  color: #D92D20 !important;
+  border: 0 !important;
+  box-shadow: none !important;
+}
+body.auth-page .registration-card .profession-options .profession-option:hover,
+body.auth-page .registration-card .profession-options .profession-option:focus-visible,
+body.auth-page .registration-card .profession-options .profession-option.is-active,
+body.auth-page .registration-card .profession-picker .profession-option:hover,
+body.auth-page .registration-card .profession-picker .profession-option.is-active {
+  background: #FCE8E6 !important;
+  color: #B42318 !important;
+  border: 0 !important;
+  box-shadow: none !important;
+  transform: none !important;
+}
