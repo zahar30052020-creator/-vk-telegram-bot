@@ -139,6 +139,22 @@ class PlatformCoreTests(unittest.TestCase):
         self.assertEqual(main.application_status_label("interview"), "Приглашение на собеседование")
         self.assertEqual(main.APPLICATION_STATUS_ALIASES["собеседование"], "interview")
 
+
+    def test_candidate_can_withdraw_only_their_own_open_application(self):
+        platform_core.save_candidate(701, "Кандидат", "Саранск")
+        employer_id = platform_core.save_employer(702, "ООО Компания", "Контакт")
+        vacancy_id = platform_core.create_vacancy(702, "Оператор", "Саранск", "Смена")
+        platform_core.verify_employer(999, employer_id)
+        platform_core.moderate_vacancy(999, vacancy_id, "active")
+        application_id = platform_core.apply_to_vacancy(701, vacancy_id)
+        result = platform_core.withdraw_application(701, application_id)
+        self.assertEqual(result["channel_user_id"], "702")
+        self.assertEqual(platform_core.candidate_applications(701)[0]["status"], "withdrawn")
+        with self.assertRaises(ValueError):
+            platform_core.withdraw_application(703, application_id)
+        with self.assertRaises(ValueError):
+            platform_core.withdraw_application(701, application_id)
+
     def test_limit_is_bounded(self):
         self.assertEqual(platform_core.list_active_vacancies(limit=500), [])
 
