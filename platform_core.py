@@ -468,6 +468,29 @@ def init_platform_db():
             created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
             UNIQUE(vacancy_id, reporter_user_id)
         );
+        CREATE TABLE IF NOT EXISTS employer_reviews (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            employer_id INTEGER NOT NULL REFERENCES employer_profiles(id) ON DELETE CASCADE,
+            reviewer_user_id INTEGER NOT NULL REFERENCES platform_users(id) ON DELETE CASCADE,
+            review_type TEXT NOT NULL CHECK(review_type IN ('work','interview')),
+            job_title TEXT NOT NULL DEFAULT '',
+            employment_period TEXT NOT NULL DEFAULT '',
+            rating INTEGER NOT NULL CHECK(rating BETWEEN 1 AND 5),
+            pros TEXT NOT NULL,
+            cons TEXT NOT NULL DEFAULT '',
+            body TEXT NOT NULL,
+            recommend INTEGER NOT NULL DEFAULT 0 CHECK(recommend IN (0,1)),
+            review_year INTEGER NOT NULL,
+            status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','approved','rejected')),
+            employer_response TEXT NOT NULL DEFAULT '',
+            response_updated_at TEXT,
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            UNIQUE(reviewer_user_id, employer_id, review_type, review_year)
+        );
+        CREATE INDEX IF NOT EXISTS idx_employer_reviews_public
+            ON employer_reviews(employer_id, status, created_at);
+        CREATE INDEX IF NOT EXISTS idx_employer_reviews_moderation
+            ON employer_reviews(status, created_at);
         CREATE INDEX IF NOT EXISTS idx_vacancy_reports_status ON vacancy_reports(status, created_at);
         CREATE TABLE IF NOT EXISTS saved_vacancies (
             user_id INTEGER NOT NULL REFERENCES platform_users(id) ON DELETE CASCADE,
@@ -1634,13 +1657,190 @@ def resolve_vacancy_report(admin_channel_user_id, report_id, decision):
         )
 
 
+
+def create_employer_review(user_id, employer_id, review_type, job_title, employment_period,
+                           rating, pros, cons, body, recommend=False):
+    """Submit an anonymous, moderated review; reviewer identity remains private."""
+    review_type = (review_type or "").strip()
+    job_title = (job_title or "").strip()[:160]
+    employment_period = (employment_period or "").strip()[:100]
+    pros = (pros or "").strip()[:2000]
+    cons = (cons or "").strip()[:2000]
+    body = (body or "").strip()[:4000]
+    try:
+        rating = int(rating)
+    except (TypeError, ValueError):
+        raise ValueError("Поставьте оценку от 1 до 5.")
+    if review_type not in {"work", "interview"}:
+        raise ValueError("Выберите тип отзыва.")
+    if not 1 <= rating <= 5 or len(pros) < 15 or len(body) < 30:
+        raise ValueError("Добавьте оценку, содержательные плюсы и подробный отзыв (не менее 30 символов).")
+    if review_type == "work" and not employment_period:
+        raise ValueError("Укажите период работы в компании.")
+    with connect() as conn:
+        candidate = conn.execute(
+            """SELECT u.id FROM platform_users u
+               JOIN web_accounts wa ON wa.user_id=u.id
+               JOIN candidate_profiles cp ON cp.user_id=u.id
+               WHERE u.id=? AND u.role='candidate' AND u.channel='web'""",
+            (int(user_id),),
+        ).fetchone()
+        employer = conn.execute(
+            "SELECT id, user_id FROM employer_profiles WHERE id=? AND verification_status='verified'",
+            (int(employer_id),),
+        ).fetchone()
+        if not candidate:
+            raise ValueError("Оставить отзыв может только зарегистрированный соискатель с заполненной анкетой.")
+        if not employer:
+            raise ValueError("Компания не найдена или ещё не прошла проверку.")
+        if int(employer["user_id"]) == int(user_id):
+            raise ValueError("Нельзя оставить отзыв о собственной компании.")
+        if review_type == "interview":
+            interaction = conn.execute(
+                """SELECT 1 FROM applications a JOIN vacancies v ON v.id=a.vacancy_id
+                   WHERE a.candidate_user_id=? AND v.employer_id=? LIMIT 1""",
+                (int(user_id), int(employer_id)),
+            ).fetchone()
+            if not interaction:
+                raise ValueError("Отзыв о собеседовании доступен после отклика на вакансию этой компании.")
+        year = datetime.now(timezone.utc).year
+        existing = conn.execute(
+            """SELECT id FROM employer_reviews
+               WHERE reviewer_user_id=? AND employer_id=? AND review_type=? AND review_year=?""",
+            (int(user_id), int(employer_id), review_type, year),
+        ).fetchone()
+        if existing:
+            raise ValueError("Вы уже оставляли такой отзыв об этой компании в текущем году.")
+        try:
+            cur = conn.execute(
+                """INSERT INTO employer_reviews
+                   (employer_id, reviewer_user_id, review_type, job_title, employment_period,
+                    rating, pros, cons, body, recommend, review_year)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id""",
+                (int(employer_id), int(user_id), review_type, job_title, employment_period,
+                 rating, pros, cons, body, 1 if recommend else 0, year),
+            )
+        except (sqlite3.IntegrityError, psycopg2.IntegrityError):
+            raise ValueError("Вы уже оставляли такой отзыв об этой компании в текущем году.")
+        return cur.fetchone()["id"]
+
+
+def get_public_employer_page(employer_id):
+    with connect() as conn:
+        employer = conn.execute(
+            """SELECT id, company_name, verification_status, created_at
+               FROM employer_profiles WHERE id=? AND verification_status='verified'""",
+            (int(employer_id),),
+        ).fetchone()
+        if not employer:
+            return None
+        reviews = conn.execute(
+            """SELECT id, review_type, job_title, employment_period, rating, pros, cons,
+                      body, recommend, employer_response, created_at
+               FROM employer_reviews WHERE employer_id=? AND status='approved'
+               ORDER BY created_at DESC LIMIT 100""",
+            (int(employer_id),),
+        ).fetchall()
+        vacancies = conn.execute(
+            """SELECT id, title, city, salary_min, salary_max, created_at
+               FROM vacancies WHERE employer_id=? AND status='active'
+               ORDER BY created_at DESC LIMIT 30""",
+            (int(employer_id),),
+        ).fetchall()
+        stats = conn.execute(
+            """SELECT COUNT(*) AS review_count, AVG(rating) AS average_rating,
+                      SUM(CASE WHEN recommend=1 THEN 1 ELSE 0 END) AS recommend_count
+               FROM employer_reviews WHERE employer_id=? AND status='approved'""",
+            (int(employer_id),),
+        ).fetchone()
+    return {
+        "employer": dict(employer),
+        "reviews": [dict(row) for row in reviews],
+        "vacancies": [dict(row) for row in vacancies],
+        "review_count": int(stats["review_count"] or 0),
+        "average_rating": round(float(stats["average_rating"] or 0), 1),
+        "recommend_count": int(stats["recommend_count"] or 0),
+    }
+
+
+def list_employer_reviews_for_owner(user_id):
+    with connect() as conn:
+        rows = conn.execute(
+            """SELECT r.id, r.review_type, r.job_title, r.employment_period, r.rating,
+                      r.pros, r.cons, r.body, r.recommend, r.status, r.employer_response,
+                      r.created_at, e.company_name
+               FROM employer_reviews r JOIN employer_profiles e ON e.id=r.employer_id
+               WHERE e.user_id=? ORDER BY r.created_at DESC LIMIT 100""",
+            (int(user_id),),
+        ).fetchall()
+    return [dict(row) for row in rows]
+
+
+def respond_to_employer_review(user_id, review_id, response):
+    response = (response or "").strip()[:1200]
+    if len(response) < 10:
+        raise ValueError("Ответ должен содержать не менее 10 символов.")
+    with connect() as conn:
+        row = conn.execute(
+            """SELECT r.id FROM employer_reviews r
+               JOIN employer_profiles e ON e.id=r.employer_id
+               WHERE r.id=? AND e.user_id=? AND e.verification_status='verified'
+                 AND r.status='approved'""",
+            (int(review_id), int(user_id)),
+        ).fetchone()
+        if not row:
+            raise ValueError("Опубликованный отзыв не найден в кабинете вашей компании.")
+        conn.execute(
+            """UPDATE employer_reviews SET employer_response=?, response_updated_at=CURRENT_TIMESTAMP
+               WHERE id=?""",
+            (response, int(review_id)),
+        )
+
+
+def list_pending_employer_reviews():
+    with connect() as conn:
+        rows = conn.execute(
+            """SELECT r.id, r.review_type, r.job_title, r.employment_period, r.rating,
+                      r.pros, r.cons, r.body, r.recommend, r.created_at,
+                      e.company_name, u.id AS reviewer_user_id
+               FROM employer_reviews r
+               JOIN employer_profiles e ON e.id=r.employer_id
+               JOIN platform_users u ON u.id=r.reviewer_user_id
+               WHERE r.status='pending' ORDER BY r.created_at ASC LIMIT 100"""
+        ).fetchall()
+    return [dict(row) for row in rows]
+
+
+def moderate_employer_review(admin_channel_user_id, review_id, decision):
+    if decision not in {"approved", "rejected"}:
+        raise ValueError("Решение должно быть approved или rejected.")
+    admin = get_or_create_user("telegram", admin_channel_user_id, "admin")
+    with connect() as conn:
+        conn.execute("UPDATE platform_users SET role='admin' WHERE id=?", (admin["id"],))
+        row = conn.execute(
+            "SELECT id FROM employer_reviews WHERE id=? AND status='pending'",
+            (int(review_id),),
+        ).fetchone()
+        if not row:
+            raise ValueError("Отзыв не найден в очереди модерации.")
+        conn.execute(
+            "UPDATE employer_reviews SET status=? WHERE id=?",
+            (decision, int(review_id)),
+        )
+        conn.execute(
+            """INSERT INTO moderation_events(actor_user_id, entity_type, entity_id, action)
+               VALUES (?, 'employer_review', ?, ?)""",
+            (admin["id"], int(review_id), decision),
+        )
+
+
 def get_active_vacancy(vacancy_id):
     with connect() as conn:
         row = conn.execute(
             """SELECT v.id, v.title, v.city, v.description, v.salary_min, v.salary_max,
                       v.schedule, v.employment_type, v.created_at,
                       COALESCE(f.confirmed_at, v.created_at) AS confirmed_at,
-                      e.company_name, e.verification_status
+                      e.id AS employer_id, e.company_name, e.verification_status
                FROM vacancies v LEFT JOIN employer_profiles e ON e.id=v.employer_id
                LEFT JOIN vacancy_freshness f ON f.vacancy_id=v.id
                WHERE v.id=? AND v.status='active'""",
