@@ -875,8 +875,6 @@ def create_web_account(email, password, role, display_name="", city="", company_
                         raise ValueError("Выберите все профессии из предложенного списка.")
                     positions.append(title)
             desired_position = positions[0] if positions else ""
-            if not positions and not open_to_any:
-                raise ValueError("Выберите хотя бы одну профессию или включите «Рассмотрю любую работу».")
             conn.execute(
                 """INSERT INTO candidate_resume_details(user_id, desired_position, profession_area, updated_at)
                    VALUES (?, ?, ?, CURRENT_TIMESTAMP)
