@@ -122,10 +122,42 @@ def _make_resumes():
 DEMO_VACANCIES = _make_vacancies()
 DEMO_RESUMES = _make_resumes()
 
+# Fictional demo company profiles; these are not real registered accounts.
+COMPANY_SPECIALTIES = [
+    "Промышленный электромонтаж и обслуживание",
+    "Эксплуатация зданий и инженерных систем",
+    "Монтаж инженерных сетей",
+    "Сервис и ремонт оборудования",
+    "Энергетическая инфраструктура"
+]
+DEMO_EMPLOYERS = [{
+    "id": f"DEMO-E-{i + 1:03d}",
+    "name": COMPANIES[i % len(COMPANIES)] + (f" {i // len(COMPANIES) + 1}" if i >= len(COMPANIES) else ""),
+    "city": CITIES[(i * 3) % len(CITIES)],
+    "specialty": COMPANY_SPECIALTIES[i % len(COMPANY_SPECIALTIES)],
+    "vacancies": 1 + (i % 6),
+    "about": "Вымышленная компания для демонстрации страницы работодателя. Контакты и реквизиты не существуют.",
+    "logo": f"https://ui-avatars.com/api/?name=EP{i + 1}&background=D92D20&color=fff&size=160&bold=true",
+    "cover": [
+        "https://images.unsplash.com/photo-1581091226825-a6a2a5aee158?w=900&auto=format&fit=crop",
+        "https://images.unsplash.com/photo-1581092160562-40aa08e78837?w=900&auto=format&fit=crop",
+        "https://images.unsplash.com/photo-1581092580497-e0d23cbdf1dc?w=900&auto=format&fit=crop"
+    ][i % 3],
+    "demo": True
+} for i in range(50)]
+for i, vacancy in enumerate(DEMO_VACANCIES):
+    vacancy["photo"] = [
+        "https://images.unsplash.com/photo-1621905251918-48416bd8575a?w=900&auto=format&fit=crop",
+        "https://images.unsplash.com/photo-1509391366360-2e959784a276?w=900&auto=format&fit=crop",
+        "https://images.unsplash.com/photo-1581092160607-ee22621dd758?w=900&auto=format&fit=crop"
+    ][i % 3]
+for i, resume in enumerate(DEMO_RESUMES):
+    resume["photo"] = f"https://i.pravatar.cc/160?img={((i * 7) % 70) + 1}"
+
 @demo_bp.get("/demo")
 def demo_catalogue():
     kind = request.args.get("kind", "vacancies")
-    if kind not in {"vacancies", "resumes"}:
+    if kind not in {"vacancies", "resumes", "employers"}:
         kind = "vacancies"
     city = request.args.get("city", "").strip()[:80]
     query = request.args.get("q", "").strip()[:100]
@@ -143,7 +175,13 @@ def demo_catalogue():
     except ValueError:
         experience = None
 
-    if kind == "vacancies":
+    if kind == "employers":
+        items = DEMO_EMPLOYERS
+        if city:
+            items = [x for x in items if city.casefold() in x["city"].casefold()]
+        if query:
+            items = [x for x in items if query.casefold() in (x["name"] + " " + x["specialty"]).casefold()]
+    elif kind == "vacancies":
         items = DEMO_VACANCIES
         if city:
             items = [x for x in items if city.casefold() in x["city"].casefold()]
@@ -169,6 +207,6 @@ def demo_catalogue():
     return render_template(
         "demo.html", kind=kind, items=items, city=city, query=query,
         schedule=schedule, salary=salary_raw, experience=experience_raw,
-        total=len(DEMO_VACANCIES if kind == "vacancies" else DEMO_RESUMES),
+        total={"vacancies": len(DEMO_VACANCIES), "resumes": len(DEMO_RESUMES), "employers": len(DEMO_EMPLOYERS)}[kind],
         result_count=len(items), cities=CITIES
     )
