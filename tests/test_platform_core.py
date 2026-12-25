@@ -63,6 +63,24 @@ class PlatformCoreTests(unittest.TestCase):
         self.assertEqual(platform_core.moderation_queue()[0]["id"], vacancy_id)
         self.assertEqual(platform_core.moderation_queue()[0]["employer_id"], 1)
 
+
+    def test_employer_can_read_only_own_applications_and_update_status(self):
+        platform_core.save_candidate(401, "Мария", "Саранск", 50000, "кассир", "1 год")
+        platform_core.save_employer(402, "Магазин", "Олег")
+        vacancy_id = platform_core.create_vacancy(402, "Кассир", "Саранск", "Смена")
+        employer_id = platform_core.save_employer(402, "Магазин", "Олег")
+        platform_core.verify_employer(900, employer_id)
+        platform_core.moderate_vacancy(900, vacancy_id, "active")
+        application_id = platform_core.apply_to_vacancy(401, vacancy_id, "Готова")
+        items = platform_core.employer_applications(402)
+        self.assertEqual(items[0]["id"], application_id)
+        self.assertEqual(platform_core.candidate_applications(401)[0]["status"], "new")
+        candidate_chat = platform_core.update_application_status(402, application_id, "interview")
+        self.assertEqual(candidate_chat, "401")
+        self.assertEqual(platform_core.candidate_applications(401)[0]["status"], "interview")
+        with self.assertRaises(ValueError):
+            platform_core.update_application_status(999, application_id, "hired")
+
     def test_limit_is_bounded(self):
         self.assertEqual(platform_core.list_active_vacancies(limit=500), [])
 
