@@ -230,6 +230,38 @@ class PlatformCoreTests(unittest.TestCase):
         )
         self.assertEqual(platform_core.moderation_queue()[0]["id"], vacancy_id)
 
+    def test_application_messaging_is_private_to_candidate_and_employer(self):
+        candidate = platform_core.create_web_account(
+            "candidate-chat@example.com", "StrongPassword123", "candidate",
+            display_name="Кандидат"
+        )
+        employer = platform_core.create_web_account(
+            "employer-chat@example.com", "StrongPassword123", "employer",
+            company_name="Компания", contact_name="HR"
+        )
+        employer_id = platform_core.web_employer_dashboard(employer["user_id"])["employer"]["id"]
+        platform_core.verify_employer(999, employer_id)
+        vacancy_id = platform_core.create_web_vacancy(
+            employer["user_id"], "Менеджер", "Саранск", "Работа в офисе"
+        )
+        platform_core.moderate_vacancy(999, vacancy_id, "active")
+        application_id = platform_core.apply_web_user(candidate["user_id"], vacancy_id)
+        platform_core.send_application_message(candidate["user_id"], application_id, "Здравствуйте!")
+        thread = platform_core.get_application_messages(employer["user_id"], application_id)
+        self.assertEqual(thread["messages"][0]["body"], "Здравствуйте!")
+        self.assertEqual(thread["messages"][0]["sender_label"], "Кандидат")
+        platform_core.send_application_message(employer["user_id"], application_id, "Добрый день, спасибо за отклик.")
+        candidate_thread = platform_core.get_application_messages(candidate["user_id"], application_id)
+        self.assertEqual(len(candidate_thread["messages"]), 2)
+        self.assertEqual(candidate_thread["messages"][1]["sender_label"], "Компания")
+        outsider = platform_core.create_web_account(
+            "outsider@example.com", "StrongPassword123", "candidate"
+        )
+        with self.assertRaises(ValueError):
+            platform_core.get_application_messages(outsider["user_id"], application_id)
+        with self.assertRaises(ValueError):
+            platform_core.send_application_message(outsider["user_id"], application_id, "Чужой чат")
+
     def test_limit_is_bounded(self):
         self.assertEqual(platform_core.list_active_vacancies(limit=500), [])
 
