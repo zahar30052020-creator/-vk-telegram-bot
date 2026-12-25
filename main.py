@@ -645,15 +645,39 @@ def export_vk_csv(chat_id):
     if not response.ok:
         send(chat_id, "Не удалось отправить CSV. Попробуй ещё раз.")
 
-def send(chat_id, text):
+MAIN_MENU = {
+    "keyboard": [
+        [{"text": "🔍 Поиск VK-групп"}, {"text": "📊 База VK"}],
+        [{"text": "🎯 Подходящие группы"}, {"text": "🔗 Подключить VK"}],
+        [{"text": "📤 Экспорт CSV"}, {"text": "❓ Помощь"}]
+    ],
+    "resize_keyboard": True,
+    "is_persistent": True,
+    "input_field_placeholder": "Выберите действие"
+}
+
+MENU_COMMANDS = {
+    "🔍 Поиск VK-групп": "/search",
+    "📊 База VK": "/database",
+    "🎯 Подходящие группы": "/candidates",
+    "🔗 Подключить VK": "/login",
+    "📤 Экспорт CSV": "/export",
+    "❓ Помощь": "/start"
+}
+
+
+def send(chat_id, text, reply_markup=None):
     try:
+        payload = {
+            "chat_id": chat_id,
+            "text": text,
+            "disable_web_page_preview": True
+        }
+        if reply_markup is not None:
+            payload["reply_markup"] = reply_markup
         requests.post(
             f"{API}/sendMessage",
-            json={
-                "chat_id": chat_id,
-                "text": text,
-                "disable_web_page_preview": True
-            },
+            json=payload,
             timeout=20
         )
     except Exception:
@@ -739,11 +763,16 @@ def callback():
 
 @app.route("/webhook", methods=["POST"])
 def webhook():
+    webhook_secret = os.environ.get("TELEGRAM_WEBHOOK_SECRET", "")
+    if webhook_secret and request.headers.get("X-Telegram-Bot-Api-Secret-Token") != webhook_secret:
+        return "forbidden", 403
+
     data = request.get_json(silent=True) or {}
     message = data.get("message", {})
 
     chat_id = message.get("chat", {}).get("id")
     command = (message.get("text") or "").strip()
+    command = MENU_COMMANDS.get(command, command)
 
     if not chat_id:
         return "ok", 200
@@ -763,7 +792,8 @@ def webhook():
             "/database — показать базу\n"
             "/candidates — показать подходящие по настройкам группы\n"
             "/export — выгрузить общий CSV-каталог\n\n"
-            "Пришли CSV из TargetHunter прямо сюда — бот объединит ссылки и уберёт дубли."
+            "Пришли CSV из TargetHunter прямо сюда — бот объединит ссылки и уберёт дубли.",
+            reply_markup=MAIN_MENU
         )
 
     elif command.startswith("/login"):
@@ -861,6 +891,46 @@ def webhook():
         )
 
     return "ok", 200
+
+
+def configure_telegram_commands():
+    if not TOKEN:
+        return
+    commands = [
+        {"command": "start", "description": "Главное меню"},
+        {"command": "login", "description": "Подключить VK"},
+        {"command": "search", "description": "Поиск VK-сообществ"},
+        {"command": "database", "description": "База VK"},
+        {"command": "candidates", "description": "Подходящие группы"},
+        {"command": "export", "description": "Экспорт CSV"},
+    ]
+    try:
+        requests.post(f"{API}/setMyCommands", json={"commands": commands}, timeout=15).raise_for_status()
+    except Exception:
+        pass
+
+
+def configure_telegram_webhook():
+    public_url = os.environ.get("WEBHOOK_PUBLIC_URL", "").strip()
+    secret = os.environ.get("TELEGRAM_WEBHOOK_SECRET", "")
+    if not TOKEN or not public_url or not secret:
+        return
+    try:
+        requests.post(
+            f"{API}/setWebhook",
+            json={
+                "url": public_url.rstrip("/") + "/webhook",
+                "secret_token": secret,
+                "allowed_updates": ["message"]
+            },
+            timeout=15
+        ).raise_for_status()
+    except Exception:
+        pass
+
+
+configure_telegram_commands()
+configure_telegram_webhook()
 
 
 if __name__ == "__main__":
