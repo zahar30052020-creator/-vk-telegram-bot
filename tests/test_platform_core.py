@@ -10,6 +10,9 @@ import platform_core
 
 class PlatformCoreTests(unittest.TestCase):
     def setUp(self):
+        path = os.environ["PLATFORM_DB_PATH"]
+        if os.path.exists(path):
+            os.remove(path)
         platform_core.init_platform_db()
 
     def test_schema_initializes_and_health_endpoint_works(self):
@@ -31,6 +34,34 @@ class PlatformCoreTests(unittest.TestCase):
             )
         items = platform_core.list_active_vacancies("Саранск", 10)
         self.assertEqual([item["title"] for item in items], ["Водитель"])
+
+    def test_candidate_application_and_duplicate_protection(self):
+        platform_core.save_candidate(101, "Иван", "Саранск", 60000, "Вождение", "2 года")
+        with platform_core.connect() as conn:
+            conn.execute(
+                "INSERT INTO vacancies(title, city, status) VALUES (?, ?, 'active')",
+                ("Водитель", "Саранск"),
+            )
+        application_id = platform_core.apply_to_vacancy(101, 1, "Готов выйти")
+        self.assertEqual(application_id, 1)
+        with self.assertRaises(ValueError):
+            platform_core.apply_to_vacancy(101, 1, "Повтор")
+
+    def test_vacancy_requires_verified_employer_before_publication(self):
+        employer_id = platform_core.save_employer(202, "ООО Ромашка", "Анна")
+        vacancy_id = platform_core.create_vacancy(202, "Кладовщик", "Саранск", "Склад")
+        with self.assertRaises(ValueError):
+            platform_core.moderate_vacancy(999, vacancy_id, "active")
+        platform_core.verify_employer(999, employer_id)
+        platform_core.moderate_vacancy(999, vacancy_id, "active")
+        self.assertEqual(platform_core.list_active_vacancies("Саранск")[0]["title"], "Кладовщик")
+
+    def test_vacancy_is_pending_until_moderated(self):
+        platform_core.save_employer(303, "ООО Тест", "Ирина")
+        vacancy_id = platform_core.create_vacancy(303, "Комплектовщик", "Пенза", "Работа на складе")
+        self.assertEqual(platform_core.list_active_vacancies("Пенза"), [])
+        self.assertEqual(platform_core.moderation_queue()[0]["id"], vacancy_id)
+        self.assertEqual(platform_core.moderation_queue()[0]["employer_id"], 1)
 
     def test_limit_is_bounded(self):
         self.assertEqual(platform_core.list_active_vacancies(limit=500), [])
