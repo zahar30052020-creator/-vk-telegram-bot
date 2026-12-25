@@ -1560,3 +1560,60 @@ def respond_to_candidate_invitation(candidate_user_id, invitation_id, response):
                 "/employer"
             )
         return response
+
+
+def get_web_vacancy_for_edit(user_id, vacancy_id):
+    with connect() as conn:
+        row = conn.execute(
+            """SELECT v.id, v.title, v.city, v.description, v.salary_min, v.salary_max,
+                      v.schedule, v.employment_type, v.status
+               FROM vacancies v JOIN employer_profiles e ON e.id=v.employer_id
+               WHERE v.id=? AND e.user_id=?""",
+            (int(vacancy_id), int(user_id)),
+        ).fetchone()
+    if not row:
+        raise ValueError("Вакансия не найдена в вашем кабинете.")
+    return dict(row)
+
+
+def update_web_vacancy_details(user_id, vacancy_id, title, city, description,
+                               salary_min=None, salary_max=None, schedule="", employment_type=""):
+    title = (title or "").strip()
+    city = (city or "").strip()
+    description = (description or "").strip()
+    if not title or not city or not description:
+        raise ValueError("Заполните должность, город и описание.")
+    if len(title) > 180 or len(city) > 120 or len(description) > 4000:
+        raise ValueError("Проверьте длину полей вакансии.")
+    for value in (salary_min, salary_max):
+        if value is not None and (int(value) < 0 or int(value) > 100000000):
+            raise ValueError("Проверьте указанную зарплату.")
+    if salary_min is not None and salary_max is not None and int(salary_max) < int(salary_min):
+        raise ValueError("Максимальная зарплата не может быть меньше минимальной.")
+    with connect() as conn:
+        row = conn.execute(
+            """SELECT v.id, e.verification_status
+               FROM vacancies v JOIN employer_profiles e ON e.id=v.employer_id
+               WHERE v.id=? AND e.user_id=?""",
+            (int(vacancy_id), int(user_id)),
+        ).fetchone()
+        if not row:
+            raise ValueError("Вакансия не найдена в вашем кабинете.")
+        if row["verification_status"] != "verified":
+            raise ValueError("Редактирование доступно после проверки компании.")
+        conn.execute(
+            """UPDATE vacancies
+               SET title=?, city=?, description=?, salary_min=?, salary_max=?,
+                   schedule=?, employment_type=?, status='pending', updated_at=CURRENT_TIMESTAMP
+               WHERE id=?""",
+            (title, city, description, salary_min, salary_max,
+             (schedule or "").strip()[:120], (employment_type or "").strip()[:80],
+             int(vacancy_id)),
+        )
+        conn.execute(
+            """INSERT INTO vacancy_freshness(vacancy_id, confirmed_at)
+               VALUES (?, CURRENT_TIMESTAMP)
+               ON CONFLICT(vacancy_id) DO UPDATE SET confirmed_at=CURRENT_TIMESTAMP""",
+            (int(vacancy_id),),
+        )
+        return int(vacancy_id)
