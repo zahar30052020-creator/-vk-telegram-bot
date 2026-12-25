@@ -748,6 +748,10 @@ def callback():
 
 @app.route("/webhook", methods=["POST"])
 def webhook():
+    webhook_secret = os.environ.get("TELEGRAM_WEBHOOK_SECRET", "")
+    if webhook_secret and request.headers.get("X-Telegram-Bot-Api-Secret-Token") != webhook_secret:
+        return "forbidden", 403
+
     data = request.get_json(silent=True) or {}
     message = data.get("message", {})
 
@@ -755,7 +759,9 @@ def webhook():
     user_id = message.get("from", {}).get("id") or chat_id
     command = (message.get("text") or "").strip()
     admin_ids = {value.strip() for value in os.environ.get("ADMIN_TELEGRAM_IDS", "").split(",") if value.strip()}
-    is_admin = str(user_id) in admin_ids
+    webhook_secret = os.environ.get("TELEGRAM_WEBHOOK_SECRET", "")
+    valid_webhook = bool(webhook_secret) and request.headers.get("X-Telegram-Bot-Api-Secret-Token") == webhook_secret
+    is_admin = str(user_id) in admin_ids and valid_webhook
 
     if not chat_id:
         return "ok", 200
@@ -1025,6 +1031,29 @@ def webhook():
         )
 
     return "ok", 200
+
+
+def configure_telegram_webhook():
+    public_url = os.environ.get("WEBHOOK_PUBLIC_URL", "").strip()
+    secret = os.environ.get("TELEGRAM_WEBHOOK_SECRET", "")
+    if not TOKEN or not public_url or not secret:
+        return
+    try:
+        requests.post(
+            f"{API}/setWebhook",
+            json={
+                "url": public_url.rstrip("/") + "/webhook",
+                "secret_token": secret,
+                "allowed_updates": ["message"]
+            },
+            timeout=15
+        ).raise_for_status()
+    except Exception:
+        # The app still starts; hosting logs should be checked if webhook setup fails.
+        pass
+
+
+configure_telegram_webhook()
 
 
 if __name__ == "__main__":
