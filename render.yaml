@@ -1,0 +1,28 @@
+services:
+  - type: web
+    name: vk-telegram-bot
+    runtime: python
+    plan: free
+    region: oregon
+    buildCommand: pip install -r requirements.txt
+    startCommand: gunicorn main:app
+    autoDeploy: true
+    envVars:
+      - key: DATABASE_URL
+        fromDatabase:
+          name: rabota-ryadom-demo-db
+          property: connectionString
+      - key: BOT_TOKEN
+        sync: false
+      - key: TELEGRAM_WEBHOOK_SECRET
+        sync: false
+      - key: WEBHOOK_PUBLIC_URL
+        value: https://vk-telegram-bot-r7cg.onrender.com
+
+databases:
+  - name: rabota-ryadom-demo-db
+    databaseName: rabota_ryadom_demo_db
+    user: rabota_ryadom_demo_db_user
+    plan: free
+    region: oregon
+    postgresMajorVersion: 18
