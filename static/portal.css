@@ -34,7 +34,7 @@ button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible,
 .honeypot{position:absolute!important;left:-10000px!important;width:1px!important;height:1px!important;overflow:hidden!important}
 .profession-picker{position:relative;display:grid;gap:7px}
 .profession-picker>label{margin:0}
-.profession-options{position:absolute;z-index:30;top:calc(100% - 35px);left:0;right:0;max-height:270px;overflow:auto;padding:6px;background:#fff;border:1px solid #D9E1E8;border-radius:12px;box-shadow:0 14px 32px #172B4D1c}
+.profession-options{position:absolute;z-index:30;top:70px;left:0;right:0;max-height:270px;overflow:auto;padding:6px;background:#fff;border:1px solid #D9E1E8;border-radius:12px;box-shadow:0 14px 32px #172B4D1c}
 .profession-option{display:block;width:100%;padding:10px 12px;text-align:left;background:#fff;color:#344054;border-radius:8px;box-shadow:none;font-size:13px;font-weight:600}
 .profession-option:hover,.profession-option.is-active{background:#E6F4F1;color:#0B5F5B;transform:none;box-shadow:none}
 .profession-option-empty{padding:12px;color:#667085;font-size:12px}
