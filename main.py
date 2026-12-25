@@ -138,7 +138,7 @@ def show_jobs(chat_id, query=""):
 def handle_flow(chat_id, user_id, text, state):
     flow, step, payload = state["flow"], state["step"], state["payload"]
     fields = FIELDS[flow]
-    if step < len(fields):
+    if flow in FIELDS and step < len(fields):
         key, _ = fields[step]
         payload[key] = text[:3000]
         next_step = step + 1
