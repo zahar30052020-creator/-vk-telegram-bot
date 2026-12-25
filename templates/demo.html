@@ -18,7 +18,7 @@
 .demo-count{color:#68707c;font-size:14px;margin:14px 0}
 .demo-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:13px}
 .demo-card{border:1px solid #e2e5e9;border-radius:13px;padding:17px;background:#fff}
-.demo-card h2{font-size:18px;margin:8px 0}
+.demo-card h2{font-size:18px;margin:8px 0}.demo-photo{width:100%;height:150px;object-fit:cover;border-radius:10px;margin:10px 0}.demo-avatar{width:58px;height:58px;border-radius:50%;object-fit:cover}.demo-company-top{display:flex;align-items:center;gap:12px}.demo-company-top img{width:58px;height:58px;border-radius:13px}
 .demo-card p{margin:8px 0;color:#515865;font-size:14px;line-height:1.45}
 .demo-tag{display:inline-block;background:#fff0f1;color:#b51f2b;border-radius:5px;padding:4px 7px;font-size:10px;font-weight:800;letter-spacing:.04em}
 .demo-salary{font-size:18px;font-weight:750;color:#20242c;margin:10px 0}
@@ -37,7 +37,7 @@
 <div class="demo-alert"><b>Это демонстрационные данные.</b> Все 50 вакансий и 50 анкет вымышлены, не принадлежат реальным работодателям или соискателям. Они не участвуют в настоящих откликах, личных кабинетах, SEO-каталоге и модерации.</div>
 <div class="demo-tabs">
 <a href="/demo?kind=vacancies" class="{{ 'active' if kind == 'vacancies' else '' }}">50 вакансий</a>
-<a href="/demo?kind=resumes" class="{{ 'active' if kind == 'resumes' else '' }}">50 резюме</a>
+<a href="/demo?kind=resumes" class="{{ 'active' if kind == 'resumes' else '' }}">50 резюме</a><a href="/demo?kind=employers" class="{{ 'active' if kind == 'employers' else '' }}">50 работодателей</a>
 </div>
 <form class="demo-filters" method="get" action="/demo">
 <input type="hidden" name="kind" value="{{ kind }}">
@@ -48,25 +48,28 @@
 {% if kind == 'resumes' %}<label>Опыт не менее, лет<input type="number" min="0" max="60" name="experience_from" value="{{ experience }}" placeholder="Например, 3"></label>{% endif %}
 <button type="submit">Найти</button>
 </form>
-<div class="demo-count">Найдено: <b>{{ result_count }}</b> из {{ total }} демонстрационных {{ 'вакансий' if kind == 'vacancies' else 'резюме' }}.</div>
+<div class="demo-count">Найдено: <b>{{ result_count }}</b> из {{ total }} демонстрационных {{ {'vacancies': 'вакансий', 'resumes': 'резюме', 'employers': 'работодателей'}[kind] }}.</div>
 {% if items %}
 <div class="demo-list">
 {% for item in items %}
 <article class="demo-card">
 <span class="demo-tag">ДЕМО · НЕ РЕАЛЬНОЕ ОБЪЯВЛЕНИЕ</span>
 {% if kind == 'vacancies' %}
+<img class="demo-photo" src="{{ item.photo }}" alt="Демонстрационное фото работы электрика" loading="lazy">
 <h2>{{ item.title }}</h2>
 <div class="demo-meta"><span>{{ item.city }}</span><span>·</span><span>{{ item.company }}</span></div>
 <div class="demo-salary">{{ "{:,.0f}".format(item.salary_min).replace(",", " ") }}–{{ "{:,.0f}".format(item.salary_max).replace(",", " ") }} ₽</div>
 <p>{{ item.description }}</p><p><b>Требования:</b> {{ item.requirements }}</p>
 <div class="demo-meta"><span>{{ item.schedule }}</span><span>·</span><span>{{ item.employment }}</span><span>·</span><span>{{ item.experience }}</span></div>
-{% else %}
-<h2>{{ item.name }}</h2>
+{% elif kind == 'resumes' %}
+<div class="demo-company-top"><img class="demo-avatar" src="{{ item.photo }}" alt="Демо-аватар соискателя" loading="lazy"><div><h2>{{ item.name }}</h2><div class="demo-meta">{{ item.title }} · {{ item.city }}</div></div></div>
 <div class="demo-meta"><span>{{ item.title }}</span><span>·</span><span>{{ item.city }}</span></div>
 <div class="demo-salary">Ожидания: от {{ "{:,.0f}".format(item.salary).replace(",", " ") }} ₽</div>
 <p><b>Опыт:</b> {{ item.experience_years }} лет — {{ item.experience }}</p>
 <p><b>Навыки:</b> {{ item.skills }}</p>
 <div class="demo-meta"><span>{{ item.employment }}</span><span>·</span><span>{{ item.availability }}</span></div>
+{% else %}
+<div class="demo-company-top"><img src="{{ item.logo }}" alt="Логотип демо-компании" loading="lazy"><div><h2>{{ item.name }}</h2><div class="demo-meta">{{ item.city }}</div></div></div><img class="demo-photo" src="{{ item.cover }}" alt="Фото рабочего процесса демонстрационной компании" loading="lazy"><p><b>Направление:</b> {{ item.specialty }}</p><p>{{ item.about }}</p><div class="demo-meta">{{ item.vacancies }} демонстрационных вакансий · Профиль вымышленный</div>
 {% endif %}
 </article>
 {% endfor %}
@@ -74,6 +77,6 @@
 {% else %}
 <div class="demo-empty">По этим условиям ничего не найдено. Измени город, зарплату или ключевые слова.</div>
 {% endif %}
-<div class="demo-footer">Демо-режим доступен только для просмотра и проверки поиска. Настоящие вакансии находятся в <a href="/">основном каталоге</a>.</div>
+<div class="demo-footer">Демо-режим доступен только для просмотра и проверки поиска. Реальные аккаунты и регистрации не создаются. Настоящие вакансии находятся в <a href="/">основном каталоге</a>.</div>
 </main>
 </body></html>
