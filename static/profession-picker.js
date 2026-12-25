@@ -156,6 +156,7 @@
     const form = root.closest("form");
     if (form) {
       form.addEventListener("submit", (event) => {
+        if (root.closest("[hidden]")) return;
         if (!value.value.trim()) {
           event.preventDefault();
           if (hint) hint.textContent = "Сначала выберите профессию из выпадающего списка.";
