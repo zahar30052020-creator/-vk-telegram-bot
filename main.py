@@ -366,18 +366,41 @@ def extract_vk_urls(urls):
 
 
 def public_web_group_search(query):
-    # Предпочтительный источник — структурированный Brave Search API.
-    # Ключ хранится только в переменной окружения Render BRAVE_API_KEY.
+    # Search public pages through independent search APIs.
     search_query = f"site:vk.com {query}"
-    api_key = os.environ.get("BRAVE_API_KEY")
     errors = []
 
-    if api_key:
+    # Serper (Google results) — set SERPER_API_KEY in Render Environment.
+    serper_key = os.environ.get("SERPER_API_KEY")
+    if serper_key:
+        try:
+            response = requests.post(
+                "https://google.serper.dev/search",
+                json={"q": search_query, "gl": "ru", "hl": "ru", "num": 20},
+                headers={"X-API-KEY": serper_key, "Content-Type": "application/json"},
+                timeout=25
+            )
+            response.raise_for_status()
+            payload = response.json()
+            results = payload.get("organic", [])
+            urls = [item.get("link", "") for item in results]
+            links = extract_vk_urls(urls)
+            if links:
+                return links
+            errors.append("Serper: выдача без ссылок VK")
+        except Exception as error:
+            errors.append(f"Serper: {type(error).__name__}: {str(error)[:140]}")
+    else:
+        errors.append("Serper: не задан SERPER_API_KEY")
+
+    # Brave Search API — alternative provider.
+    brave_key = os.environ.get("BRAVE_API_KEY")
+    if brave_key:
         try:
             response = requests.get(
                 "https://api.search.brave.com/res/v1/web/search",
-                params={"q": search_query, "count": 20, "safesearch": "moderate"},
-                headers={"Accept": "application/json", "X-Subscription-Token": api_key},
+                params={"q": search_query, "count": 20, "country": "RU", "search_lang": "ru"},
+                headers={"Accept": "application/json", "X-Subscription-Token": brave_key},
                 timeout=20
             )
             response.raise_for_status()
@@ -387,13 +410,13 @@ def public_web_group_search(query):
             links = extract_vk_urls(urls)
             if links:
                 return links
-            errors.append("Brave: в выдаче нет ссылок на сообщества VK")
+            errors.append("Brave: выдача без ссылок VK")
         except Exception as error:
-            errors.append(f"Brave: {type(error).__name__}: {str(error)[:160]}")
+            errors.append(f"Brave: {type(error).__name__}: {str(error)[:140]}")
     else:
-        errors.append("Brave: не задан BRAVE_API_KEY в Render Environment")
+        errors.append("Brave: не задан BRAVE_API_KEY")
 
-    # Резервный поиск через Bing RSS.
+    # Bing RSS fallback.
     try:
         response = requests.get(
             "https://www.bing.com/search",
