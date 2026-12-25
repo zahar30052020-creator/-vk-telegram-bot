@@ -164,3 +164,19 @@ body.auth-page .registration-card .profession-picker .profession-option.is-activ
   box-shadow: none !important;
   transform: none !important;
 }
+
+
+/* Vacancy transparency passport */
+.vacancy-passport{margin:18px 0 22px;padding:18px;border:1px solid #E6EAF0;border-radius:16px;background:#FAFBFC}
+.vacancy-passport-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:14px}
+.vacancy-passport-head b{font-size:17px;color:#20242C}
+.vacancy-passport-head span,.passport-note{font-size:12px;color:#667085}
+.vacancy-passport-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.passport-item{display:flex;flex-direction:column;gap:4px;padding:11px 12px;border:1px solid #E4E7EC;border-radius:12px;background:#FFFFFF;min-width:0}
+.passport-item b{font-size:13px;color:#475467}
+.passport-item span{font-size:13px;color:#667085;overflow-wrap:anywhere}
+.passport-item.is-good{border-color:#D1E7D8;background:#F7FCF8}
+.passport-item.is-good b{color:#176B3A}
+.passport-item.is-good span{color:#344054}
+.passport-note{margin:12px 0 0;line-height:1.45}
+@media(max-width:560px){.vacancy-passport{padding:14px}.vacancy-passport-grid{grid-template-columns:1fr}.vacancy-passport-head{align-items:flex-start;flex-direction:column;gap:3px}}
