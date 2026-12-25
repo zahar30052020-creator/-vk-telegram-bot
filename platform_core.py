@@ -567,9 +567,9 @@ def verify_employer(admin_channel_user_id, employer_id):
     with connect() as conn:
         conn.execute("UPDATE platform_users SET role='admin' WHERE id=?", (admin["id"],))
         row = conn.execute(
-            """SELECT u.channel_user_id
+            """SELECT u.channel_user_id, u.channel
                FROM employer_profiles e JOIN platform_users u ON u.id=e.user_id
-               WHERE e.id=? AND u.channel='telegram'""",
+               WHERE e.id=?""",
             (employer_id,),
         ).fetchone()
         if not row:
@@ -583,7 +583,7 @@ def verify_employer(admin_channel_user_id, employer_id):
                VALUES (?, 'employer', ?, 'verified')""",
             (admin["id"], employer_id),
         )
-        return str(row["channel_user_id"])
+        return str(row["channel_user_id"]) if row["channel"] == "telegram" else None if row["channel"] == "telegram" else None
 
 
 def moderation_queue():
@@ -614,9 +614,9 @@ def reject_employer(admin_channel_user_id, employer_id):
     with connect() as conn:
         conn.execute("UPDATE platform_users SET role='admin' WHERE id=?", (admin["id"],))
         row = conn.execute(
-            """SELECT u.channel_user_id
+            """SELECT u.channel_user_id, u.channel
                FROM employer_profiles e JOIN platform_users u ON u.id=e.user_id
-               WHERE e.id=? AND e.verification_status='pending' AND u.channel='telegram'""",
+               WHERE e.id=? AND e.verification_status='pending'""",
             (employer_id,),
         ).fetchone()
         if not row:
