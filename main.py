@@ -1572,7 +1572,7 @@ def webhook():
             "/findcandidates [город] — поиск анкет для подтверждённых работодателей\n"
             "/visibility private|employers — управление видимостью анкеты\n"
             "/myid — показать ваш Telegram ID\n"
-            "/employerqueue — очередь заявок работодателей (админ)\n"
+            "/employerqueue — очередь заявок работодателей (админ)\n/reports — очередь жалоб на вакансии (админ)\n"
             "/candidate — создать анкету соискателя\n"
             "/deletecandidate CONFIRM — удалить анкету и отклики\n"
             "/employer — регистрация работодателя\n"
