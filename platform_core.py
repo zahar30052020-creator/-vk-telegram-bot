@@ -20,6 +20,41 @@ from flask import Blueprint, jsonify, request
 
 platform_bp = Blueprint("platform", __name__, url_prefix="/platform")
 
+CANDIDATE_PROFESSION_AREAS = (
+    "Автомобильный бизнес",
+    "Административный персонал",
+    "Банки, инвестиции, лизинг",
+    "Безопасность",
+    "Высший и средний менеджмент",
+    "Добыча сырья",
+    "Домашний, обслуживающий персонал",
+    "Закупки",
+    "Информационные технологии",
+    "Искусство, развлечения, массмедиа",
+    "Маркетинг, реклама, PR",
+    "Медицина, фармацевтика",
+    "Наука, образование",
+    "Производство, сервисное обслуживание",
+    "Продажи, обслуживание клиентов",
+    "Рабочий персонал",
+    "Розничная торговля",
+    "Сельское хозяйство",
+    "Спортивные клубы, фитнес, салоны красоты",
+    "Страхование",
+    "Стратегия, инвестиции, консалтинг",
+    "Строительство, недвижимость",
+    "Транспорт, логистика, перевозки",
+    "Туризм, гостиницы, рестораны",
+    "Управление персоналом, тренинги",
+    "Финансы, бухгалтерия",
+    "Юристы",
+    "Другое",
+    "Военная служба и силовые структуры",
+    "Продуктовый ритейл",
+)
+
+
+
 
 def _db_path():
     path = Path(os.environ.get("PLATFORM_DB_PATH", "./data/platform.db"))
@@ -158,6 +193,15 @@ def init_platform_db():
             skills_text TEXT NOT NULL DEFAULT '',
             visibility TEXT NOT NULL DEFAULT 'private'
                 CHECK(visibility IN ('private','employers')),
+            updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        );
+        CREATE TABLE IF NOT EXISTS candidate_resume_details (
+            user_id INTEGER PRIMARY KEY REFERENCES candidate_profiles(user_id) ON DELETE CASCADE,
+            desired_position TEXT NOT NULL DEFAULT '',
+            profession_area TEXT NOT NULL DEFAULT '',
+            specialization TEXT NOT NULL DEFAULT '',
+            photo_mime TEXT NOT NULL DEFAULT '',
+            photo_data TEXT NOT NULL DEFAULT '',
             updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
         );
         CREATE TABLE IF NOT EXISTS employer_profiles (
@@ -531,11 +575,16 @@ def web_account(user_id):
     return dict(row) if row else None
 
 
-def update_web_candidate_profile(user_id, display_name, city, salary_min, skills, experience, visibility, employment_type=""):
+def update_web_candidate_profile(user_id, display_name, city, salary_min, skills, experience, visibility, employment_type="", desired_position="", profession_area="", specialization=""):
     if visibility not in {"private", "employers"}:
         raise ValueError("Некорректная настройка видимости.")
     if salary_min is not None and (int(salary_min) < 0 or int(salary_min) > 100000000):
         raise ValueError("Проверьте желаемую зарплату.")
+    desired_position = (desired_position or "").strip()[:180]
+    profession_area = (profession_area or "").strip()
+    specialization = (specialization or "").strip()[:250]
+    if profession_area and profession_area not in CANDIDATE_PROFESSION_AREAS:
+        raise ValueError("Выберите профессиональную область из списка.")
     with connect() as conn:
         row = conn.execute(
             "SELECT role FROM platform_users WHERE id=? AND channel='web'",
@@ -549,9 +598,89 @@ def update_web_candidate_profile(user_id, display_name, city, salary_min, skills
                    experience_text=?, visibility=?, employment_type=?, updated_at=CURRENT_TIMESTAMP
                WHERE user_id=?""",
             ((display_name or "").strip()[:120], (city or "").strip()[:120],
-             salary_min, (skills or "").strip()[:2000], (experience or "").strip()[:2000],
+             salary_min, (skills or "").strip()[:2000], (experience or "").strip()[:4000],
              visibility, (employment_type or "").strip()[:120], int(user_id)),
         )
+        conn.execute(
+            """INSERT INTO candidate_resume_details
+               (user_id, desired_position, profession_area, specialization, updated_at)
+               VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP)
+               ON CONFLICT(user_id) DO UPDATE SET
+                 desired_position=excluded.desired_position,
+                 profession_area=excluded.profession_area,
+                 specialization=excluded.specialization,
+                 updated_at=CURRENT_TIMESTAMP""",
+            (int(user_id), desired_position, profession_area, specialization),
+        )
+
+
+def save_candidate_photo(user_id, mime_type, encoded_data):
+    if mime_type not in {"image/jpeg", "image/png", "image/webp"}:
+        raise ValueError("Поддерживаются только JPG, PNG и WebP.")
+    encoded_data = (encoded_data or "").strip()
+    if not encoded_data or len(encoded_data) > 2800000:
+        raise ValueError("Фотография должна быть не больше 2 МБ.")
+    with connect() as conn:
+        row = conn.execute(
+            "SELECT role FROM platform_users WHERE id=? AND channel='web'",
+            (int(user_id),),
+        ).fetchone()
+        if not row or row["role"] != "candidate":
+            raise ValueError("Профиль соискателя не найден.")
+        conn.execute(
+            """INSERT INTO candidate_resume_details
+               (user_id, photo_mime, photo_data, updated_at)
+               VALUES (?, ?, ?, CURRENT_TIMESTAMP)
+               ON CONFLICT(user_id) DO UPDATE SET
+                 photo_mime=excluded.photo_mime, photo_data=excluded.photo_data,
+                 updated_at=CURRENT_TIMESTAMP""",
+            (int(user_id), mime_type, encoded_data),
+        )
+
+
+def delete_candidate_photo(user_id):
+    with connect() as conn:
+        conn.execute(
+            """UPDATE candidate_resume_details
+               SET photo_mime='', photo_data='', updated_at=CURRENT_TIMESTAMP
+               WHERE user_id=?""",
+            (int(user_id),),
+        )
+
+
+def get_candidate_photo(candidate_user_id, viewer_user_id):
+    with connect() as conn:
+        row = conn.execute(
+            """SELECT cp.visibility, d.photo_mime, d.photo_data
+               FROM candidate_profiles cp
+               JOIN platform_users candidate ON candidate.id=cp.user_id
+               JOIN candidate_resume_details d ON d.user_id=cp.user_id
+               WHERE cp.user_id=? AND candidate.channel='web' AND candidate.role='candidate'""",
+            (int(candidate_user_id),),
+        ).fetchone()
+        if not row or not row["photo_data"] or not row["photo_mime"]:
+            return None
+        if int(candidate_user_id) != int(viewer_user_id):
+            employer = conn.execute(
+                """SELECT 1 FROM employer_profiles e
+                   JOIN platform_users u ON u.id=e.user_id
+                   WHERE e.user_id=? AND u.channel='web' AND u.role='employer'
+                     AND e.verification_status='verified'""",
+                (int(viewer_user_id),),
+            ).fetchone()
+            if not employer:
+                return None
+            if row["visibility"] != "employers":
+                application_access = conn.execute(
+                    """SELECT 1 FROM applications a
+                       JOIN vacancies v ON v.id=a.vacancy_id
+                       JOIN employer_profiles e ON e.id=v.employer_id
+                       WHERE a.candidate_user_id=? AND e.user_id=? LIMIT 1""",
+                    (int(candidate_user_id), int(viewer_user_id)),
+                ).fetchone()
+                if not application_access:
+                    return None
+        return {"mime_type": row["photo_mime"], "encoded_data": row["photo_data"]}
 
 
 def _create_notification(conn, user_id, notification_type, title, body="", target_url="/account"):
@@ -822,9 +951,15 @@ def withdraw_web_application(user_id, application_id):
 def web_candidate_dashboard(user_id):
     with connect() as conn:
         profile = conn.execute(
-            """SELECT display_name, city, desired_salary_min, employment_type, skills_text,
-                      experience_text, visibility, updated_at
-               FROM candidate_profiles WHERE user_id=?""",
+            """SELECT cp.display_name, cp.city, cp.desired_salary_min, cp.employment_type,
+                      cp.skills_text, cp.experience_text, cp.visibility, cp.updated_at,
+                      COALESCE(d.desired_position, '') AS desired_position,
+                      COALESCE(d.profession_area, '') AS profession_area,
+                      COALESCE(d.specialization, '') AS specialization,
+                      CASE WHEN COALESCE(d.photo_data, '')<>'' THEN 1 ELSE 0 END AS has_photo
+               FROM candidate_profiles cp
+               LEFT JOIN candidate_resume_details d ON d.user_id=cp.user_id
+               WHERE cp.user_id=?""",
             (int(user_id),),
         ).fetchone()
         applications = conn.execute(
@@ -919,9 +1054,12 @@ def web_employer_dashboard(user_id, application_status="", vacancy_id=None):
             application_params.append(int(vacancy_id))
         applications = conn.execute(
             """SELECT a.id, a.status, a.message, a.created_at, v.title, v.id AS vacancy_id,
-                      c.display_name, c.city, c.skills_text, c.experience_text
+                      a.candidate_user_id, c.display_name, c.city, c.skills_text, c.experience_text,
+                      COALESCE(d.desired_position, '') AS desired_position,
+                      CASE WHEN COALESCE(d.photo_data, '')<>'' THEN 1 ELSE 0 END AS has_photo
                FROM applications a JOIN vacancies v ON v.id=a.vacancy_id
                JOIN candidate_profiles c ON c.user_id=a.candidate_user_id
+               LEFT JOIN candidate_resume_details d ON d.user_id=c.user_id
                WHERE """ + " AND ".join(application_clauses) +
                " ORDER BY a.created_at DESC LIMIT 100",
             tuple(application_params),
@@ -1684,7 +1822,7 @@ def search_visible_candidates(employer_channel_user_id, city="", limit=20):
     return [dict(row) for row in rows]
 
 
-def search_web_visible_candidates(user_id, city="", query="", employment_type="", limit=30):
+def search_web_visible_candidates(user_id, city="", query="", employment_type="", profession_area="", limit=30):
     """Search only candidates who explicitly made their profiles visible to verified employers."""
     limit = max(1, min(int(limit), 50))
     with connect() as conn:
@@ -1701,16 +1839,24 @@ def search_web_visible_candidates(user_id, city="", query="", employment_type=""
             clauses.append("LOWER(cp.city) LIKE LOWER(?)")
             params.append(f"%{city.strip()[:100]}%")
         if query:
-            clauses.append("(LOWER(cp.skills_text) LIKE LOWER(?) OR LOWER(cp.experience_text) LIKE LOWER(?) OR LOWER(cp.display_name) LIKE LOWER(?))")
+            clauses.append("(LOWER(cp.skills_text) LIKE LOWER(?) OR LOWER(cp.experience_text) LIKE LOWER(?) OR LOWER(cp.display_name) LIKE LOWER(?) OR LOWER(COALESCE(d.desired_position,'')) LIKE LOWER(?) OR LOWER(COALESCE(d.specialization,'')) LIKE LOWER(?))")
             term = f"%{query.strip()[:100]}%"
-            params.extend([term, term, term])
+            params.extend([term, term, term, term, term])
         if employment_type:
             clauses.append("LOWER(cp.employment_type) LIKE LOWER(?)")
             params.append(f"%{employment_type.strip()[:120]}%")
+        if profession_area:
+            clauses.append("COALESCE(d.profession_area, '')=?")
+            params.append(profession_area[:120])
         sql = (
             "SELECT cp.user_id AS profile_user_id, cp.display_name, cp.city, cp.desired_salary_min, cp.employment_type, "
-            "cp.skills_text, cp.experience_text, cp.updated_at "
+            "cp.skills_text, cp.experience_text, cp.updated_at, "
+            "COALESCE(d.desired_position, '') AS desired_position, "
+            "COALESCE(d.profession_area, '') AS profession_area, "
+            "COALESCE(d.specialization, '') AS specialization, "
+            "CASE WHEN COALESCE(d.photo_data, '')<>'' THEN 1 ELSE 0 END AS has_photo "
             "FROM candidate_profiles cp JOIN platform_users u ON u.id=cp.user_id "
+            "LEFT JOIN candidate_resume_details d ON d.user_id=cp.user_id "
             "WHERE u.channel='web' AND " + " AND ".join(clauses) +
             " ORDER BY cp.updated_at DESC LIMIT ?"
         )
