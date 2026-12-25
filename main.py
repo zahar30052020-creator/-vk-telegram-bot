@@ -1061,8 +1061,13 @@ def web_register():
         else:
             try:
                 desired_position = request.form.get("desired_position", "").strip()
-                if role == "candidate" and not is_valid_candidate_profession(desired_position):
-                    raise ValueError("Выберите профессию из предложенного списка.")
+                extra_positions = [x.strip() for x in request.form.get("desired_positions", "").split(",") if x.strip()]
+                open_to_any = request.form.get("open_to_any") == "1"
+                if role == "candidate" and not (desired_position or extra_positions or open_to_any):
+                    raise ValueError("Выберите профессию или включите «Рассмотрю любую работу».")
+                for title in ([desired_position] if desired_position else []) + extra_positions:
+                    if not is_valid_candidate_profession(title):
+                        raise ValueError("Выберите профессии из каталога. Названия разделяйте запятыми.")
                 account = create_web_account(
                     request.form.get("email", ""),
                     password,
@@ -1072,6 +1077,8 @@ def web_register():
                     company_name=request.form.get("company_name", ""),
                     contact_name=request.form.get("contact_name", ""),
                     desired_position=desired_position,
+                    desired_positions=extra_positions,
+                    open_to_any=open_to_any,
                     phone=request.form.get('phone', ''),
                 )
                 session.clear()
@@ -1168,6 +1175,8 @@ def web_candidate_portal():
                     request.form.get("desired_position", ""),
                     request.form.get("profession_area", ""),
                     request.form.get("specialization", ""),
+                    [x.strip() for x in request.form.get("desired_positions", "").split(",") if x.strip()],
+                    request.form.get("open_to_any") == "1",
                 )
                 notice = "Анкета сохранена."
             elif action == "photo":
