@@ -11,7 +11,7 @@ import requests
 import threading
 import time
 
-from flask import Flask, request, redirect, session, render_template, send_from_directory
+from flask import Flask, request, redirect, session, render_template, send_from_directory, Response
 from html.parser import HTMLParser
 from urllib.parse import urlencode, urlparse, parse_qs, unquote
 
@@ -858,6 +858,41 @@ def advertiser_portal():
             error = str(exc) or "Проверьте введённые данные."
     return render_template("advertiser.html", account=account, campaigns=list_ad_campaigns(account["user_id"]),
                            error=error, notice=notice, csrf_token=csrf_token())
+
+
+@app.route("/robots.txt")
+def robots_txt():
+    rules = """User-agent: *
+Allow: /
+Disallow: /admin
+Disallow: /candidate
+Disallow: /employer
+Disallow: /advertiser
+Disallow: /signin
+Disallow: /register
+Disallow: /account
+Disallow: /notifications
+Disallow: /saved-searches
+Disallow: /application/
+Disallow: /ai-tools
+Disallow: /ai-search
+Sitemap: https://vk-telegram-bot-r7cg.onrender.com/sitemap.xml
+"""
+    return Response(rules, mimetype="text/plain")
+
+
+@app.route("/sitemap.xml")
+def sitemap_xml():
+    base_url = "https://vk-telegram-bot-r7cg.onrender.com"
+    urls = [base_url + "/"]
+    for vacancy in list_active_vacancies(limit=50):
+        urls.append(f"{base_url}/vacancy/{int(vacancy['id'])}")
+    body = ['<?xml version="1.0" encoding="UTF-8"?>',
+            '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">']
+    for url in urls:
+        body.append(f"<url><loc>{url}</loc></url>")
+    body.append("</urlset>")
+    return Response("\n".join(body), mimetype="application/xml")
 
 
 @app.route("/")
