@@ -10,7 +10,7 @@ import requests
 import threading
 import time
 
-from flask import Flask, request, redirect, session
+from flask import Flask, request, redirect, session, render_template
 from html.parser import HTMLParser
 from urllib.parse import urlencode, urlparse, parse_qs, unquote
 
@@ -669,7 +669,9 @@ def send(chat_id, text):
 
 @app.route("/")
 def home():
-    return "VK Telegram Bot is running"
+    city = request.args.get("city", "").strip()[:100]
+    vacancies = list_active_vacancies(city=city, limit=30)
+    return render_template("index.html", vacancies=vacancies, city=city)
 
 
 @app.route("/login")
