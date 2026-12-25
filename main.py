@@ -971,6 +971,9 @@ def web_register():
                 next_url = request.args.get("next", "")
             if next_url.startswith("/") and not next_url.startswith("//"):
                 return redirect(next_url, code=303)
+            next_url = request.args.get("next", "")
+            if next_url.startswith("/") and not next_url.startswith("//"):
+                return redirect(next_url, code=303)
             return redirect("/account", code=303)
             except ValueError as exc:
                 error = str(exc)
