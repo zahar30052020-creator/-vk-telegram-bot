@@ -1617,3 +1617,92 @@ def update_web_vacancy_details(user_id, vacancy_id, title, city, description,
             (int(vacancy_id),),
         )
         return int(vacancy_id)
+
+def _match_words(value):
+    import re
+    stop = {"для", "или", "это", "как", "что", "при", "без", "есть", "опыт", "работа", "работы", "работать", "нужен", "нужна", "ищу", "ищем", "город", "руб", "рублей", "от", "до", "на", "в", "и", "с"}
+    return {word for word in re.findall(r"[a-zа-яё0-9]{3,}", (value or "").casefold()) if word not in stop}
+
+
+def match_vacancies_for_candidate(channel_user_id, limit=7):
+    user = get_or_create_user("telegram", channel_user_id, "candidate")
+    with connect() as conn:
+        profile = conn.execute(
+            "SELECT city, desired_salary_min, skills_text, experience_text FROM candidate_profiles WHERE user_id=?",
+            (user["id"],),
+        ).fetchone()
+    if not profile:
+        raise ValueError("Сначала заполните анкету: /candidate.")
+    vacancies = list_active_vacancies(limit=50)
+    profile_words = _match_words((profile["skills_text"] or "") + " " + (profile["experience_text"] or ""))
+    ranked = []
+    for vacancy in vacancies:
+        score, reasons = 0, []
+        city = (profile["city"] or "").strip().casefold()
+        if city and vacancy.get("city") and city in vacancy["city"].casefold():
+            score += 4
+            reasons.append("ваш город")
+        desired = profile["desired_salary_min"]
+        high = vacancy.get("salary_max")
+        if desired and high is not None and int(high) >= int(desired):
+            score += 2
+            reasons.append("зарплата подходит")
+        overlap = profile_words & _match_words((vacancy.get("title") or "") + " " + (vacancy.get("description") or ""))
+        if overlap:
+            score += min(5, len(overlap) * 2)
+            reasons.append("совпадают навыки: " + ", ".join(sorted(overlap)[:4]))
+        if score:
+            ranked.append({**vacancy, "match_score": score, "match_reasons": reasons})
+    ranked.sort(key=lambda item: (-item["match_score"], item["title"]))
+    return ranked[:max(1, min(int(limit), 15))]
+
+
+def match_candidates_for_employer(channel_user_id, city="", limit=10):
+    user = get_or_create_user("telegram", channel_user_id, "employer")
+    with connect() as conn:
+        employer = conn.execute(
+            "SELECT id, verification_status FROM employer_profiles WHERE user_id=?",
+            (user["id"],),
+        ).fetchone()
+        if not employer or employer["verification_status"] != "verified":
+            raise ValueError("Подбор кандидатов доступен только подтверждённым работодателям.")
+        vacancies = conn.execute(
+            """SELECT title, description, city FROM vacancies
+               WHERE employer_id=? AND status='active' ORDER BY created_at DESC LIMIT 20""",
+            (employer["id"],),
+        ).fetchall()
+        candidates = conn.execute(
+            """SELECT cp.display_name, cp.city, cp.desired_salary_min,
+                      cp.skills_text, cp.experience_text
+               FROM candidate_profiles cp
+               JOIN platform_users u ON u.id=cp.user_id
+               WHERE cp.visibility='employers'
+                 AND (?='' OR LOWER(cp.city) LIKE LOWER(?))
+               ORDER BY cp.updated_at DESC LIMIT 100""",
+            (city.strip()[:100], f"%{city.strip()[:100]}%"),
+        ).fetchall()
+    if not vacancies:
+        raise ValueError("Сначала разместите и дождитесь публикации активной вакансии.")
+    ranked = []
+    for candidate in candidates:
+        best = None
+        candidate_words = _match_words((candidate["skills_text"] or "") + " " + (candidate["experience_text"] or ""))
+        for vacancy in vacancies:
+            score, reasons = 0, []
+            vcity = (vacancy["city"] or "").strip().casefold()
+            ccity = (candidate["city"] or "").strip().casefold()
+            if vcity and ccity and vcity == ccity:
+                score += 4
+                reasons.append("город совпадает")
+            overlap = candidate_words & _match_words((vacancy["title"] or "") + " " + (vacancy["description"] or ""))
+            if overlap:
+                score += min(6, len(overlap) * 2)
+                reasons.append("подходящие навыки: " + ", ".join(sorted(overlap)[:4]))
+            if score and (best is None or score > best["match_score"]):
+                best = {"match_score": score, "match_reasons": reasons, "vacancy_title": vacancy["title"]}
+        if best:
+            ranked.append({**dict(candidate), **best})
+    ranked.sort(key=lambda item: (-item["match_score"], item["display_name"]))
+    return ranked[:max(1, min(int(limit), 20))]
+
+
