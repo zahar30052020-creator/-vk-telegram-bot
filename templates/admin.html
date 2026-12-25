@@ -2,7 +2,7 @@
 <html lang="ru">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="theme-color" content="#D92D20"><title>Админ-панель · Работа рядом</title>
+<meta name="theme-color" content="#D92D20"><title>Админ-панель · Джоби</title>
 <link rel="stylesheet" href="/static/portal.css?v=20261225-profession-white-6">
 <style>
 .admin-wrap{max-width:1280px;margin:0 auto;padding:24px 18px 60px}
@@ -32,7 +32,7 @@
 </style>
 </head>
 <body>
-<header><a href="/">Работа рядом</a><nav><a href="/">Сайт</a><a href="/account">Мой кабинет</a><form method="post" action="/logout"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button class="link">Выйти</button></form></nav></header>
+<header><a class="brand-link" href="/"><img class="brand-mark" src="/static/brand-mark.svg" alt="">Джоби</a><nav><a href="/">Сайт</a><a href="/account">Мой кабинет</a><form method="post" action="/logout"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button class="link">Выйти</button></form></nav></header>
 <main class="admin-wrap">
 <div class="admin-top"><div><h1>Панель администратора</h1><p class="muted">{{ account.email }} · Управление платформой</p></div><span class="pill">Доступ администратора</span></div>
 {% if error %}<p class="error">{{ error }}</p>{% endif %}{% if notice %}<p class="success">{{ notice }}</p>{% endif %}
