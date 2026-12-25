@@ -850,7 +850,7 @@ def web_register():
                         f"Компания: {request.form.get('company_name', '')}\\n"
                         f"Контакт: {request.form.get('contact_name', '')}\\n"
                         f"Email: {request.form.get('email', '')}\\n"
-                        "Проверка: открыть /employer в кабинете администратора Telegram и выполнить /employerqueue."
+                        "Проверка: администратор получит заявку в Telegram; очередь командой /employerqueue."
                     )
                     for admin_id in os.environ.get("ADMIN_TELEGRAM_IDS", "").split(","):
                         if admin_id.strip():
