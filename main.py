@@ -325,6 +325,7 @@ def search_worker(chat_id, terms):
         )
 
         all_groups = {}
+        errors = 0
 
         for number, query in enumerate(terms, start=1):
             try:
@@ -340,12 +341,21 @@ def search_worker(chat_id, terms):
                 )
 
             except Exception as error:
+                errors += 1
                 send(chat_id, f"Запрос «{query}»: {error}")
 
             time.sleep(0.35)
 
         if not all_groups:
-            send(chat_id, "Сообщества не найдены.")
+            if errors == len(terms):
+                send(
+                    chat_id,
+                    "Поиск не состоялся: VK отклонил все запросы. "
+                    "Это не означает, что сообществ нет. "
+                    "Проверь подключение VK и доступность метода поиска."
+                )
+            else:
+                send(chat_id, "По выполненным запросам сообщества не найдены.")
             return
 
         ids = list(all_groups.keys())
