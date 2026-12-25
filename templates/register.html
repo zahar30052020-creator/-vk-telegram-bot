@@ -70,7 +70,7 @@ document.addEventListener("DOMContentLoaded", function () {
     const isCandidate = role.value === "candidate";
     candidate.hidden = !isCandidate;
     employer.hidden = isCandidate;
-    if (profession) profession.required = isCandidate;
+    if (profession) profession.required = false;
     if (name) name.required = isCandidate;
     if (company) company.required = !isCandidate;
   }
