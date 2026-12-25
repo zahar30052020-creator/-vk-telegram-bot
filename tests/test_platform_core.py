@@ -377,6 +377,26 @@ class PlatformCoreTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             platform_core.match_candidates_for_employer(781004)
 
+
+    def test_verified_employer_match_returns_only_candidate_opted_in_profiles(self):
+        platform_core.save_candidate(781005, "Ольга", "Саранск", 45000, "касса, торговля", "продавец")
+        candidate = platform_core.get_or_create_user("telegram", 781005, "candidate")
+        platform_core.set_candidate_visibility(781005, "employers")
+        employer = platform_core.get_or_create_user("telegram", 781006, "employer")
+        with platform_core.connect() as conn:
+            eid = conn.execute(
+                "INSERT INTO employer_profiles(user_id, company_name, contact_name, verification_status) VALUES (?, ?, ?, 'verified') RETURNING id",
+                (employer["id"], "Магазин", "HR")
+            ).fetchone()["id"]
+            conn.execute(
+                "INSERT INTO vacancies(employer_id,title,description,city,status) VALUES (?,?,?,?, 'active')",
+                (eid, "Продавец", "касса и торговля", "Саранск")
+            )
+        results = platform_core.match_candidates_for_employer(781006)
+        self.assertEqual(len(results), 1)
+        self.assertEqual(results[0]["display_name"], "Ольга")
+        self.assertEqual(results[0]["vacancy_title"], "Продавец")
+
     def test_web_employer_can_search_only_opted_in_candidate_profiles(self):
         candidate = platform_core.create_web_account(
             "visible-candidate@example.com", "StrongPassword123", "candidate",
