@@ -8,6 +8,9 @@ import os
 import json
 import sqlite3
 import re
+import hashlib
+import secrets
+import hmac
 from pathlib import Path
 import psycopg2
 from psycopg2.extras import RealDictCursor
@@ -96,6 +99,18 @@ def init_platform_db():
             created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
             UNIQUE(channel, channel_user_id)
         );
+        CREATE TABLE IF NOT EXISTS web_accounts (
+            user_id INTEGER PRIMARY KEY REFERENCES platform_users(id) ON DELETE CASCADE,
+            email TEXT NOT NULL UNIQUE,
+            password_hash TEXT NOT NULL,
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        );
+        CREATE TABLE IF NOT EXISTS saved_vacancies (
+            user_id INTEGER NOT NULL REFERENCES platform_users(id) ON DELETE CASCADE,
+            vacancy_id INTEGER NOT NULL REFERENCES vacancies(id) ON DELETE CASCADE,
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            PRIMARY KEY(user_id, vacancy_id)
+        );
         CREATE TABLE IF NOT EXISTS candidate_profiles (
             user_id INTEGER PRIMARY KEY REFERENCES platform_users(id) ON DELETE CASCADE,
             display_name TEXT NOT NULL DEFAULT '',
@@ -176,6 +191,253 @@ def get_or_create_user(channel, channel_user_id, role="candidate"):
             "SELECT * FROM platform_users WHERE channel=? AND channel_user_id=?",
             (channel, str(channel_user_id)),
         ).fetchone()
+
+
+def _password_digest(password, salt=None):
+    salt = salt or secrets.token_hex(16)
+    digest = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), bytes.fromhex(salt), 310000).hex()
+    return salt + "$" + digest
+
+
+def create_web_account(email, password, role, display_name="", city="", company_name="", contact_name=""):
+    email = (email or "").strip().lower()
+    if not re.fullmatch(r"[^\\s@]+@[^\\s@]+\\.[^\\s@]+", email) or len(email) > 254:
+        raise ValueError("Введите корректный адрес электронной почты.")
+    if len(password or "") < 10 or len(password or "") > 128:
+        raise ValueError("Пароль должен содержать от 10 до 128 символов.")
+    if role not in {"candidate", "employer"}:
+        raise ValueError("Выберите тип аккаунта.")
+    user = get_or_create_user("web", email, role)
+    with connect() as conn:
+        exists = conn.execute("SELECT user_id FROM web_accounts WHERE user_id=?", (user["id"],)).fetchone()
+        if exists:
+            raise ValueError("Аккаунт с таким адресом уже существует. Войдите.")
+        if role == "candidate":
+            conn.execute(
+                """INSERT INTO candidate_profiles(user_id, display_name, city, visibility)
+                   VALUES (?, ?, ?, 'private')
+                   ON CONFLICT(user_id) DO NOTHING""",
+                (user["id"], (display_name or "")[:120], (city or "")[:120]),
+            )
+        else:
+            if not (company_name or "").strip():
+                raise ValueError("Укажите название компании.")
+            conn.execute(
+                """INSERT INTO employer_profiles(user_id, company_name, contact_name, verification_status)
+                   VALUES (?, ?, ?, 'pending')
+                   ON CONFLICT(user_id) DO NOTHING""",
+                (user["id"], company_name.strip()[:180], (contact_name or "").strip()[:120]),
+            )
+        conn.execute(
+            "INSERT INTO web_accounts(user_id, email, password_hash) VALUES (?, ?, ?)",
+            (user["id"], email, _password_digest(password)),
+        )
+    return web_account(user["id"])
+
+
+def authenticate_web_account(email, password):
+    email = (email or "").strip().lower()
+    with connect() as conn:
+        row = conn.execute(
+            """SELECT wa.user_id, wa.password_hash, u.role
+               FROM web_accounts wa JOIN platform_users u ON u.id=wa.user_id
+               WHERE wa.email=?""",
+            (email,),
+        ).fetchone()
+    if not row:
+        # Keep the work factor similar for unknown addresses.
+        _password_digest(password or "")
+        return None
+    try:
+        salt, expected = row["password_hash"].split("$", 1)
+        actual = _password_digest(password or "", salt).split("$", 1)[1]
+    except (ValueError, TypeError):
+        return None
+    if not hmac.compare_digest(expected, actual):
+        return None
+    return {"user_id": row["user_id"], "role": row["role"]}
+
+
+def web_account(user_id):
+    with connect() as conn:
+        row = conn.execute(
+            """SELECT u.id AS user_id, u.role, wa.email
+               FROM platform_users u JOIN web_accounts wa ON wa.user_id=u.id
+               WHERE u.id=?""",
+            (int(user_id),),
+        ).fetchone()
+    return dict(row) if row else None
+
+
+def update_web_candidate_profile(user_id, display_name, city, salary_min, skills, experience, visibility):
+    if visibility not in {"private", "employers"}:
+        raise ValueError("Некорректная настройка видимости.")
+    if salary_min is not None and (int(salary_min) < 0 or int(salary_min) > 100000000):
+        raise ValueError("Проверьте желаемую зарплату.")
+    with connect() as conn:
+        row = conn.execute(
+            "SELECT role FROM platform_users WHERE id=? AND channel='web'",
+            (int(user_id),),
+        ).fetchone()
+        if not row or row["role"] != "candidate":
+            raise ValueError("Профиль не найден.")
+        conn.execute(
+            """UPDATE candidate_profiles
+               SET display_name=?, city=?, desired_salary_min=?, skills_text=?,
+                   experience_text=?, visibility=?, updated_at=CURRENT_TIMESTAMP
+               WHERE user_id=?""",
+            ((display_name or "").strip()[:120], (city or "").strip()[:120],
+             salary_min, (skills or "").strip()[:2000], (experience or "").strip()[:2000],
+             visibility, int(user_id)),
+        )
+
+
+def apply_web_user(user_id, vacancy_id, message=""):
+    with connect() as conn:
+        candidate = conn.execute(
+            "SELECT 1 FROM candidate_profiles WHERE user_id=?",
+            (int(user_id),),
+        ).fetchone()
+        if not candidate:
+            raise ValueError("Сначала заполните анкету.")
+        vacancy = conn.execute(
+            "SELECT status FROM vacancies WHERE id=?",
+            (int(vacancy_id),),
+        ).fetchone()
+        if not vacancy or vacancy["status"] != "active":
+            raise ValueError("Эта вакансия уже недоступна.")
+        try:
+            cur = conn.execute(
+                """INSERT INTO applications(vacancy_id, candidate_user_id, message)
+                   VALUES (?, ?, ?) RETURNING id""",
+                (int(vacancy_id), int(user_id), (message or "").strip()[:1000]),
+            )
+        except (sqlite3.IntegrityError, psycopg2.IntegrityError):
+            raise ValueError("Вы уже откликались на эту вакансию.")
+        return cur.fetchone()["id"]
+
+
+def toggle_saved_vacancy(user_id, vacancy_id):
+    with connect() as conn:
+        if not conn.execute(
+            "SELECT 1 FROM candidate_profiles WHERE user_id=?", (int(user_id),)
+        ).fetchone():
+            raise ValueError("Избранное доступно в кабинете соискателя.")
+        if not conn.execute(
+            "SELECT 1 FROM vacancies WHERE id=? AND status='active'", (int(vacancy_id),)
+        ).fetchone():
+            raise ValueError("Вакансия уже недоступна.")
+        saved = conn.execute(
+            "SELECT 1 FROM saved_vacancies WHERE user_id=? AND vacancy_id=?",
+            (int(user_id), int(vacancy_id)),
+        ).fetchone()
+        if saved:
+            conn.execute(
+                "DELETE FROM saved_vacancies WHERE user_id=? AND vacancy_id=?",
+                (int(user_id), int(vacancy_id)),
+            )
+            return False
+        conn.execute(
+            "INSERT INTO saved_vacancies(user_id, vacancy_id) VALUES (?, ?)",
+            (int(user_id), int(vacancy_id)),
+        )
+        return True
+
+
+def web_candidate_dashboard(user_id):
+    with connect() as conn:
+        profile = conn.execute(
+            """SELECT display_name, city, desired_salary_min, skills_text,
+                      experience_text, visibility, updated_at
+               FROM candidate_profiles WHERE user_id=?""",
+            (int(user_id),),
+        ).fetchone()
+        applications = conn.execute(
+            """SELECT a.id, a.status, a.created_at, v.title, v.city, v.id AS vacancy_id
+               FROM applications a JOIN vacancies v ON v.id=a.vacancy_id
+               WHERE a.candidate_user_id=? ORDER BY a.created_at DESC LIMIT 50""",
+            (int(user_id),),
+        ).fetchall()
+        saved = conn.execute(
+            """SELECT v.id, v.title, v.city, v.salary_min, v.salary_max, v.created_at
+               FROM saved_vacancies s JOIN vacancies v ON v.id=s.vacancy_id
+               WHERE s.user_id=? AND v.status='active'
+               ORDER BY s.created_at DESC LIMIT 50""",
+            (int(user_id),),
+        ).fetchall()
+    return {"profile": dict(profile) if profile else None,
+            "applications": [dict(row) for row in applications],
+            "saved": [dict(row) for row in saved]}
+
+
+def create_web_vacancy(user_id, title, city, description, salary_min=None, salary_max=None, schedule="", employment_type=""):
+    with connect() as conn:
+        employer = conn.execute(
+            """SELECT e.id, e.verification_status FROM employer_profiles e
+               JOIN platform_users u ON u.id=e.user_id
+               WHERE e.user_id=? AND u.channel='web'""",
+            (int(user_id),),
+        ).fetchone()
+        if not employer:
+            raise ValueError("Профиль работодателя не найден.")
+        if employer["verification_status"] != "verified":
+            raise ValueError("Публикация станет доступна после проверки компании. Черновик можно подготовить, но разместить его пока нельзя.")
+        if not (title or "").strip() or not (city or "").strip() or not (description or "").strip():
+            raise ValueError("Заполните должность, город и описание.")
+        if salary_min is not None and salary_max is not None and int(salary_max) < int(salary_min):
+            raise ValueError("Максимальная зарплата не может быть меньше минимальной.")
+        cur = conn.execute(
+            """INSERT INTO vacancies(employer_id, title, city, description, salary_min,
+                       salary_max, schedule, employment_type, status)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending') RETURNING id""",
+            (employer["id"], title.strip()[:180], city.strip()[:120],
+             description.strip()[:4000], salary_min, salary_max,
+             (schedule or "").strip()[:120], (employment_type or "").strip()[:80]),
+        )
+        return cur.fetchone()["id"]
+
+
+def web_employer_dashboard(user_id):
+    with connect() as conn:
+        employer = conn.execute(
+            """SELECT id, company_name, contact_name, verification_status
+               FROM employer_profiles WHERE user_id=?""",
+            (int(user_id),),
+        ).fetchone()
+        if not employer:
+            return {"employer": None, "vacancies": [], "applications": []}
+        vacancies = conn.execute(
+            """SELECT v.id, v.title, v.city, v.status, v.salary_min, v.salary_max,
+                      COUNT(a.id) AS application_count
+               FROM vacancies v LEFT JOIN applications a ON a.vacancy_id=v.id
+               WHERE v.employer_id=? GROUP BY v.id ORDER BY v.created_at DESC LIMIT 50""",
+            (employer["id"],),
+        ).fetchall()
+        applications = conn.execute(
+            """SELECT a.id, a.status, a.message, a.created_at, v.title,
+                      c.display_name, c.city, c.skills_text, c.experience_text
+               FROM applications a JOIN vacancies v ON v.id=a.vacancy_id
+               JOIN candidate_profiles c ON c.user_id=a.candidate_user_id
+               WHERE v.employer_id=? ORDER BY a.created_at DESC LIMIT 100""",
+            (employer["id"],),
+        ).fetchall()
+    return {"employer": dict(employer), "vacancies": [dict(row) for row in vacancies],
+            "applications": [dict(row) for row in applications]}
+
+
+def web_update_application_status(user_id, application_id, status):
+    if status not in {"viewed", "interview", "rejected", "hired"}:
+        raise ValueError("Недопустимый статус.")
+    with connect() as conn:
+        row = conn.execute(
+            """SELECT a.id FROM applications a JOIN vacancies v ON v.id=a.vacancy_id
+               JOIN employer_profiles e ON e.id=v.employer_id
+               WHERE a.id=? AND e.user_id=?""",
+            (int(application_id), int(user_id)),
+        ).fetchone()
+        if not row:
+            raise ValueError("Отклик не найден.")
+        conn.execute("UPDATE applications SET status=? WHERE id=?", (status, int(application_id)))
 
 
 def save_candidate(channel_user_id, name, city, salary_min=None, skills="", experience=""):
