@@ -1711,14 +1711,17 @@ def create_employer_review(user_id, employer_id, review_type, job_title, employm
         ).fetchone()
         if existing:
             raise ValueError("Вы уже оставляли такой отзыв об этой компании в текущем году.")
-        cur = conn.execute(
-            """INSERT INTO employer_reviews
-               (employer_id, reviewer_user_id, review_type, job_title, employment_period,
-                rating, pros, cons, body, recommend, review_year)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id""",
-            (int(employer_id), int(user_id), review_type, job_title, employment_period,
-             rating, pros, cons, body, 1 if recommend else 0, year),
-        )
+        try:
+            cur = conn.execute(
+                """INSERT INTO employer_reviews
+                   (employer_id, reviewer_user_id, review_type, job_title, employment_period,
+                    rating, pros, cons, body, recommend, review_year)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id""",
+                (int(employer_id), int(user_id), review_type, job_title, employment_period,
+                 rating, pros, cons, body, 1 if recommend else 0, year),
+            )
+        except (sqlite3.IntegrityError, psycopg2.IntegrityError):
+            raise ValueError("Вы уже оставляли такой отзыв об этой компании в текущем году.")
         return cur.fetchone()["id"]
 
 
