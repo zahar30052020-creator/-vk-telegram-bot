@@ -191,6 +191,15 @@ def init_platform_db():
         );
         CREATE INDEX IF NOT EXISTS idx_application_messages_thread
             ON application_messages(application_id, created_at);
+        CREATE TABLE IF NOT EXISTS saved_searches (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id INTEGER NOT NULL REFERENCES platform_users(id) ON DELETE CASCADE,
+            query_text TEXT NOT NULL DEFAULT '',
+            city TEXT NOT NULL DEFAULT '',
+            salary_from INTEGER,
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        );
+        CREATE INDEX IF NOT EXISTS idx_saved_searches_user ON saved_searches(user_id);
         CREATE TABLE IF NOT EXISTS user_notifications (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             user_id INTEGER NOT NULL REFERENCES platform_users(id) ON DELETE CASCADE,
@@ -387,6 +396,88 @@ def get_user_notifications(user_id, mark_read=False, limit=50):
                 (int(user_id),),
             )
     return {"items": [dict(row) for row in rows], "unread_count": int(unread)}
+
+
+def save_search(user_id, query="", city="", salary_from=None):
+    query = (query or "").strip()[:120]
+    city = (city or "").strip()[:100]
+    if salary_from not in (None, ""):
+        try:
+            salary_from = max(0, min(int(salary_from), 100000000))
+        except (TypeError, ValueError):
+            raise ValueError("Укажите корректную минимальную зарплату.")
+    else:
+        salary_from = None
+    if not query and not city and salary_from is None:
+        raise ValueError("Добавьте должность, город или минимальную зарплату.")
+    with connect() as conn:
+        if not conn.execute(
+            "SELECT 1 FROM candidate_profiles WHERE user_id=?", (int(user_id),)
+        ).fetchone():
+            raise ValueError("Сохранённые поиски доступны в кабинете соискателя.")
+        existing = conn.execute(
+            """SELECT id FROM saved_searches WHERE user_id=? AND query_text=? AND city=?
+               AND COALESCE(salary_from, -1)=COALESCE(?, -1)""",
+            (int(user_id), query, city, salary_from),
+        ).fetchone()
+        if existing:
+            return existing["id"]
+        cur = conn.execute(
+            """INSERT INTO saved_searches(user_id, query_text, city, salary_from)
+               VALUES (?, ?, ?, ?) RETURNING id""",
+            (int(user_id), query, city, salary_from),
+        )
+        return cur.fetchone()["id"]
+
+
+def list_saved_searches(user_id):
+    with connect() as conn:
+        rows = conn.execute(
+            """SELECT id, query_text, city, salary_from, created_at
+               FROM saved_searches WHERE user_id=? ORDER BY created_at DESC, id DESC""",
+            (int(user_id),),
+        ).fetchall()
+    return [dict(row) for row in rows]
+
+
+def delete_saved_search(user_id, search_id):
+    with connect() as conn:
+        cur = conn.execute(
+            "DELETE FROM saved_searches WHERE id=? AND user_id=?",
+            (int(search_id), int(user_id)),
+        )
+        if cur.rowcount != 1:
+            raise ValueError("Сохранённый поиск не найден.")
+
+
+def _notify_saved_searches(conn, vacancy_id):
+    vacancy = conn.execute(
+        """SELECT id, title, description, city, salary_max
+           FROM vacancies WHERE id=? AND status='active'""",
+        (int(vacancy_id),),
+    ).fetchone()
+    if not vacancy:
+        return
+    searches = conn.execute(
+        "SELECT id, user_id, query_text, city, salary_from FROM saved_searches"
+    ).fetchall()
+    haystack = f"{vacancy['title']} {vacancy['description']}".casefold()
+    vacancy_city = (vacancy["city"] or "").casefold()
+    for search in searches:
+        if search["query_text"] and search["query_text"].casefold() not in haystack:
+            continue
+        if search["city"] and search["city"].casefold() not in vacancy_city:
+            continue
+        if search["salary_from"] is not None and (
+            vacancy["salary_max"] is None or int(vacancy["salary_max"]) < int(search["salary_from"])
+        ):
+            continue
+        _create_notification(
+            conn, search["user_id"], "saved_search",
+            "Новая вакансия по вашему поиску",
+            f"«{vacancy['title']}» — {vacancy['city']}.",
+            f"/vacancy/{vacancy['id']}"
+        )
 
 
 def apply_web_user(user_id, vacancy_id, message=""):
@@ -793,6 +884,8 @@ def moderate_vacancy(admin_channel_user_id, vacancy_id, decision):
                VALUES (?, 'vacancy', ?, ?)""",
             (admin["id"], vacancy_id, decision),
         )
+        if decision == "active":
+            _notify_saved_searches(conn, vacancy_id)
 
 
 def verify_employer(admin_channel_user_id, employer_id):
