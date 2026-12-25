@@ -20,8 +20,8 @@
 <label aria-hidden="true" class="honeypot">Не заполняйте это поле<input name="website" type="text" tabindex="-1" autocomplete="off"></label>
 <label>Как вы планируете пользоваться сервисом?
 <select name="role" id="account-role">
-<option value="candidate" {% if not form_data or form_data.get('role','candidate')=='candidate' %}selected{% endif %}>Ищу работу</option>
-<option value="employer" {% if request.args.get('role')=='employer' or form_data.get('role')=='employer' %}selected{% endif %}>Ищу сотрудников</option>
+<option value="candidate" {% if form_data.get('role', request.args.get('role','candidate'))=='candidate' %}selected{% endif %}>Ищу работу</option>
+<option value="employer" {% if form_data.get('role', request.args.get('role','candidate'))=='employer' %}selected{% endif %}>Ищу сотрудников</option>
 </select></label>
 <div id="candidate-registration-fields">
 <div class="form-section-title">Кем вы хотите работать?</div>
