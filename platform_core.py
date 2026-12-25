@@ -407,6 +407,24 @@ def init_platform_db():
             banned_by TEXT NOT NULL DEFAULT ''
         );
         CREATE INDEX IF NOT EXISTS idx_user_bans_banned_at ON user_bans(banned_at);
+        CREATE TABLE IF NOT EXISTS web_account_phones (
+            user_id INTEGER PRIMARY KEY REFERENCES platform_users(id) ON DELETE CASCADE,
+            phone_e164 TEXT NOT NULL UNIQUE,
+            verified INTEGER NOT NULL DEFAULT 0,
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        );
+        CREATE TABLE IF NOT EXISTS registration_risk_cases (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id INTEGER NOT NULL UNIQUE REFERENCES platform_users(id) ON DELETE CASCADE,
+            risk_score INTEGER NOT NULL DEFAULT 0,
+            risk_level TEXT NOT NULL DEFAULT 'low',
+            reasons TEXT NOT NULL DEFAULT '',
+            status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','reviewed','dismissed')),
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            reviewed_at TEXT,
+            reviewed_by TEXT NOT NULL DEFAULT ''
+        );
+        CREATE INDEX IF NOT EXISTS idx_registration_risk_queue ON registration_risk_cases(status, risk_score DESC, created_at);
         CREATE TABLE IF NOT EXISTS candidate_profiles (
             user_id INTEGER PRIMARY KEY REFERENCES platform_users(id) ON DELETE CASCADE,
             display_name TEXT NOT NULL DEFAULT '',
