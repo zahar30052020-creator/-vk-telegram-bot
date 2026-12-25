@@ -10,7 +10,7 @@ import time
 
 from flask import Blueprint, render_template, request, session, redirect, url_for
 from ai_assistant import ask_assistant, AssistantUnavailable
-from platform_core import list_active_vacancies, search_web_visible_candidates, web_account
+from platform_core import (list_active_vacancies, search_web_visible_candidates, web_account, connect, is_user_banned, list_platform_users, ban_platform_user, unban_platform_user, moderation_queue, employer_review_queue, list_vacancy_reports, list_pending_ad_campaigns)
 
 ai_web_bp = Blueprint("ai_web", __name__)
 _attempts = {}
@@ -177,5 +177,173 @@ def ai_search():
         "ai_search.html", account=account, role=role, query=query, city=city,
         salary_from=salary_from, employment_type=employment_type,
         results=results, error=error, notice=notice, ai_used=ai_used,
+        csrf_token=_csrf()
+    )
+
+
+def _admin_account():
+    user_id = session.get("web_user_id")
+    if not user_id:
+        return None
+    account = web_account(user_id)
+    if not account or is_user_banned(user_id):
+        session.clear()
+        return None
+    allowed = {
+        item.strip().lower()
+        for item in __import__("os").environ.get("ADMIN_WEB_EMAILS", "").split(",")
+        if item.strip()
+    }
+    if not allowed or account.get("email", "").lower() not in allowed:
+        return False
+    return account
+
+
+@ai_web_bp.route("/admin", methods=["GET", "POST"])
+def web_admin():
+    import os
+    from flask import abort
+
+    account = _admin_account()
+    if account is None:
+        return redirect("/signin?next=/admin", code=303)
+    if account is False:
+        if not os.environ.get("ADMIN_WEB_EMAILS", "").strip():
+            return ("Админ-доступ ещё не настроен. Добавьте email администратора в "
+                    "переменную ADMIN_WEB_EMAILS в настройках сервиса."), 503
+        abort(403)
+
+    error = ""
+    if request.method == "POST":
+        if not _valid_csrf():
+            return "Форма устарела. Обновите страницу и попробуйте снова.", 400
+        action = _clean(request.form.get("action"), 40)
+        try:
+            if action == "ban":
+                target_id = int(request.form.get("user_id", "0"))
+                if target_id == int(account["user_id"]):
+                    raise ValueError("Нельзя заблокировать собственный аккаунт администратора.")
+                with connect() as conn:
+                    target = conn.execute(
+                        "SELECT wa.email FROM web_accounts wa WHERE wa.user_id=?", (target_id,)
+                    ).fetchone()
+                if target and (target["email"] or "").lower() in {
+                    x.strip().lower() for x in os.environ.get("ADMIN_WEB_EMAILS", "").split(",") if x.strip()
+                }:
+                    raise ValueError("Нельзя заблокировать аккаунт из списка администраторов.")
+                ban_platform_user(target_id, request.form.get("reason", ""), account["email"])
+            elif action == "unban":
+                unban_platform_user(int(request.form.get("user_id", "0")))
+            elif action == "vacancy":
+                vacancy_id = int(request.form.get("entity_id", "0"))
+                decision = request.form.get("decision", "")
+                if decision not in {"active", "rejected"}:
+                    raise ValueError("Некорректное решение по вакансии.")
+                with connect() as conn:
+                    row = conn.execute(
+                        """SELECT v.id, e.verification_status FROM vacancies v
+                           LEFT JOIN employer_profiles e ON e.id=v.employer_id
+                           WHERE v.id=? AND v.status='pending'""", (vacancy_id,)
+                    ).fetchone()
+                    if not row:
+                        raise ValueError("Вакансия не найдена в очереди.")
+                    if decision == "active" and row["verification_status"] != "verified":
+                        raise ValueError("Сначала подтвердите работодателя.")
+                    conn.execute("UPDATE vacancies SET status=?, updated_at=CURRENT_TIMESTAMP WHERE id=?",
+                                 (decision, vacancy_id))
+                    if decision == "active":
+                        from platform_core import _notify_saved_searches
+                        _notify_saved_searches(conn, vacancy_id)
+                    conn.execute(
+                        """INSERT INTO moderation_events(actor_user_id, entity_type, entity_id, action, reason)
+                           VALUES (?, 'vacancy', ?, ?, ?)""",
+                        (int(account["user_id"]), vacancy_id, decision, _clean(request.form.get("reason"), 500))
+                    )
+            elif action == "employer":
+                employer_id = int(request.form.get("entity_id", "0"))
+                decision = request.form.get("decision", "")
+                if decision not in {"verified", "rejected"}:
+                    raise ValueError("Некорректное решение по работодателю.")
+                with connect() as conn:
+                    cur = conn.execute(
+                        "UPDATE employer_profiles SET verification_status=? WHERE id=? AND verification_status='pending'",
+                        (decision, employer_id)
+                    )
+                    if cur.rowcount != 1:
+                        raise ValueError("Заявка работодателя не найдена или уже обработана.")
+                    conn.execute(
+                        """INSERT INTO moderation_events(actor_user_id, entity_type, entity_id, action, reason)
+                           VALUES (?, 'employer', ?, ?, ?)""",
+                        (int(account["user_id"]), employer_id, decision, _clean(request.form.get("reason"), 500))
+                    )
+            elif action == "report":
+                report_id = int(request.form.get("entity_id", "0"))
+                decision = request.form.get("decision", "")
+                if decision not in {"reviewed", "dismissed", "removed"}:
+                    raise ValueError("Некорректное решение по жалобе.")
+                with connect() as conn:
+                    row = conn.execute(
+                        "SELECT vacancy_id FROM vacancy_reports WHERE id=? AND status='pending'",
+                        (report_id,)
+                    ).fetchone()
+                    if not row:
+                        raise ValueError("Жалоба не найдена или уже обработана.")
+                    conn.execute("UPDATE vacancy_reports SET status=? WHERE id=?", (decision, report_id))
+                    if decision == "removed":
+                        conn.execute("UPDATE vacancies SET status='rejected', updated_at=CURRENT_TIMESTAMP WHERE id=?",
+                                     (row["vacancy_id"],))
+                    conn.execute(
+                        """INSERT INTO moderation_events(actor_user_id, entity_type, entity_id, action, reason)
+                           VALUES (?, 'vacancy_report', ?, ?, ?)""",
+                        (int(account["user_id"]), report_id, decision, _clean(request.form.get("reason"), 500))
+                    )
+            elif action == "campaign":
+                campaign_id = int(request.form.get("entity_id", "0"))
+                decision = request.form.get("decision", "")
+                if decision not in {"approved", "rejected"}:
+                    raise ValueError("Некорректное решение по рекламе.")
+                with connect() as conn:
+                    cur = conn.execute(
+                        """UPDATE ad_campaigns SET status=?, admin_note=?, updated_at=CURRENT_TIMESTAMP
+                           WHERE id=? AND status='pending'""",
+                        (decision, _clean(request.form.get("reason"), 500), campaign_id)
+                    )
+                    if cur.rowcount != 1:
+                        raise ValueError("Рекламная кампания не найдена или уже обработана.")
+                    conn.execute(
+                        """INSERT INTO moderation_events(actor_user_id, entity_type, entity_id, action, reason)
+                           VALUES (?, 'ad_campaign', ?, ?, ?)""",
+                        (int(account["user_id"]), campaign_id, decision, _clean(request.form.get("reason"), 500))
+                    )
+            else:
+                raise ValueError("Неизвестное действие.")
+            return redirect("/admin?done=1", code=303)
+        except (ValueError, TypeError) as exc:
+            error = str(exc) or "Не удалось выполнить действие."
+
+    with connect() as conn:
+        stats = {
+            "users": conn.execute("SELECT COUNT(*) AS n FROM platform_users").fetchone()["n"],
+            "vacancies": conn.execute("SELECT COUNT(*) AS n FROM vacancies").fetchone()["n"],
+            "active_vacancies": conn.execute("SELECT COUNT(*) AS n FROM vacancies WHERE status='active'").fetchone()["n"],
+            "applications": conn.execute("SELECT COUNT(*) AS n FROM applications").fetchone()["n"],
+            "bans": conn.execute("SELECT COUNT(*) AS n FROM user_bans").fetchone()["n"],
+            "pending_vacancies": conn.execute("SELECT COUNT(*) AS n FROM vacancies WHERE status='pending'").fetchone()["n"],
+            "pending_employers": conn.execute("SELECT COUNT(*) AS n FROM employer_profiles WHERE verification_status='pending'").fetchone()["n"],
+            "pending_reports": conn.execute("SELECT COUNT(*) AS n FROM vacancy_reports WHERE status='pending'").fetchone()["n"],
+            "pending_campaigns": conn.execute("SELECT COUNT(*) AS n FROM ad_campaigns WHERE status='pending'").fetchone()["n"],
+        }
+    users = list_platform_users(100)
+    search = _clean(request.args.get("q"), 120).casefold()
+    if search:
+        users = [u for u in users if search in str(u.get("id", "")).casefold()
+                 or search in str(u.get("email") or "").casefold()
+                 or search in str(u.get("channel_user_id") or "").casefold()
+                 or search in str(u.get("role") or "").casefold()]
+    return render_template(
+        "admin.html", account=account, stats=stats, users=users,
+        vacancies=moderation_queue(), employers=employer_review_queue(),
+        reports=list_vacancy_reports(), campaigns=list_pending_ad_campaigns(),
+        search=search, error=error, notice="Изменения сохранены." if request.args.get("done") else "",
         csrf_token=_csrf()
     )
