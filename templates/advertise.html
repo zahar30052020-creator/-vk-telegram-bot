@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#D92D20"><title>Реклама и сотрудничество</title><link rel="stylesheet" href="/static/portal.css"></head>
+<body><header><a href="/" style="color:#14213d">← На главную</a><a href="/" style="color:#14213d">Работа рядом</a></header><main class="narrow">
+<section class="card"><h1>Реклама и сотрудничество</h1><p class="muted">Расскажите, что хотите продвигать. Мы свяжемся с вами, обсудим аудиторию, формат, сроки и стоимость. Отправка заявки не означает автоматическое бронирование рекламного места.</p>
+{% if submitted %}<div class="success">Заявка отправлена. Мы свяжемся с вами по указанному контакту.</div>{% else %}
+{% if error %}<div class="error">{{ error }}</div>{% endif %}
+<form method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+<label>Компания или бренд<input name="company_name" maxlength="180" required></label>
+<label>Контактное лицо<input name="contact_name" maxlength="120" required></label>
+<label>Как с вами связаться<input name="contact_method" maxlength="180" placeholder="Телефон, Telegram или email" required></label>
+<label>Где хотите разместиться<select name="placement" required><option value="">Выберите формат</option><option value="website">Баннер на сайте</option><option value="telegram">Telegram</option><option value="both">Сайт и Telegram</option><option value="vacancy">Продвижение вакансии</option></select></label>
+<label>Планируемый бюджет (необязательно)<input name="budget" maxlength="120" placeholder="Например, до 10 000 ₽"></label>
+<label>Что хотите рекламировать?<textarea name="message" maxlength="1500" placeholder="Ссылка на сайт, продукт, желаемые сроки и пожелания"></textarea></label>
+<button type="submit">Отправить заявку</button></form>{% endif %}</section>
+</main></body></html>
