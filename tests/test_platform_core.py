@@ -152,7 +152,7 @@ class PlatformCoreTests(unittest.TestCase):
         import main
         response = main.app.test_client().get("/")
         self.assertEqual(response.status_code, 200)
-        self.assertIn("Работа рядом".encode("utf-8"), response.data)
+        self.assertIn("Джоби".encode("utf-8"), response.data)
 
     def test_employer_review_is_anonymous_moderated_and_owner_can_reply(self):
         candidate = platform_core.create_web_account(
