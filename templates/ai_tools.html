@@ -25,5 +25,5 @@
 <label>Описание вакансии<textarea name="description" maxlength="4000" required>{{ draft.data.description }}</textarea></label>
 {% if employer and employer.verification_status=='verified' %}<button type="submit">Проверил — отправить на модерацию</button>{% else %}<p class="ai-warning">Компания ещё не прошла проверку. Черновик можно проверить здесь, но отправить вакансию получится после проверки компании.</p>{% endif %}
 {% endif %}
-</form></section>{% endif %}
+</form><form method="post" style="margin-top:10px"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="action" value="discard"><button type="submit" class="secondary">Удалить черновик</button></form></section>{% endif %}
 </main></body></html>
