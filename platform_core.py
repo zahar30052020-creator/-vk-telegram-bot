@@ -1316,6 +1316,73 @@ def list_city_active_vacancies(city, limit=50):
     return [dict(row) for row in rows]
 
 
+SEO_PROFESSIONS = (
+    {"slug":"voditel","name":"водителя","heading":"Работа водителем","label":"Водители","keywords":("водител", "водитель-экспедитор"),"intro":"Вакансии для водителей с разными категориями и форматами занятости. Сравнивайте требования, график, обязанности и указанную работодателем зарплату."},
+    {"slug":"prodavets","name":"продавца","heading":"Работа продавцом","label":"Продавцы и кассиры","keywords":("продавец", "кассир"),"intro":"Предложения для продавцов и кассиров в торговле и обслуживании. Перед откликом уточните график, обязанности, оформление и систему оплаты."},
+    {"slug":"kurier","name":"курьера","heading":"Работа курьером","label":"Курьеры","keywords":("курьер", "доставщик"),"intro":"Вакансии курьеров и сотрудников доставки. Сравнивайте территорию работы, формат доставки, график и условия вознаграждения."},
+    {"slug":"menedzher","name":"менеджера","heading":"Работа менеджером","label":"Менеджеры","keywords":("менеджер",),"intro":"Подборка вакансий менеджеров разных направлений. Изучайте задачи, требования к опыту, формат работы и систему мотивации."},
+    {"slug":"buhgalter","name":"бухгалтера","heading":"Работа бухгалтером","label":"Бухгалтеры","keywords":("бухгалтер",),"intro":"Вакансии для бухгалтеров и специалистов бухгалтерского учёта. Обращайте внимание на участок работы, используемые программы и требования к квалификации."},
+    {"slug":"povar","name":"повара","heading":"Работа поваром","label":"Повара","keywords":("повар",),"intro":"Предложения для поваров и специалистов кухни. Сравнивайте меню и формат заведения, сменность, обязанности и условия работодателя."},
+    {"slug":"gruzchik","name":"грузчика","heading":"Работа грузчиком","label":"Грузчики","keywords":("грузчик",),"intro":"Вакансии грузчиков и работников погрузочно-разгрузочных работ. Уточняйте физические требования, график, место работы и оплату."},
+    {"slug":"uborshchik","name":"уборщика","heading":"Работа уборщиком","label":"Уборщики и клинеры","keywords":("уборщик", "уборщиц", "клинер"),"intro":"Вакансии в сфере уборки и клининга. Смотрите площадь и тип объекта, график, перечень задач и предоставление инвентаря."},
+    {"slug":"okhrannik","name":"охранника","heading":"Работа охранником","label":"Охранники","keywords":("охранник", "охранница"),"intro":"Предложения в сфере охраны объектов. Проверяйте требования к документам и квалификации, режим смен и обязанности на посту."},
+    {"slug":"operator","name":"оператора","heading":"Работа оператором","label":"Операторы","keywords":("оператор", "call-центр", "колл-центр"),"intro":"Вакансии операторов и специалистов контактных центров. Уточняйте входящие или исходящие задачи, обучение, график и систему оплаты."},
+    {"slug":"elektrik","name":"электрика","heading":"Работа электриком","label":"Электрики","keywords":("электрик", "электромонтаж"),"intro":"Вакансии электриков и специалистов электромонтажа. Изучайте требования к допускам, опыту, объектам и условиям безопасности."},
+    {"slug":"svarshchik","name":"сварщика","heading":"Работа сварщиком","label":"Сварщики","keywords":("сварщик", "сварка"),"intro":"Предложения для сварщиков. Перед откликом проверьте требуемые способы сварки, разряд, опыт, график и условия на объекте."},
+    {"slug":"kladovshchik","name":"кладовщика","heading":"Работа кладовщиком","label":"Кладовщики и комплектовщики","keywords":("кладовщик", "комплектовщик"),"intro":"Вакансии складских специалистов. Сравнивайте обязанности, работу с учётными системами, график и условия материальной ответственности."},
+    {"slug":"stroitel","name":"строителя","heading":"Работа в строительстве","label":"Строители и монтажники","keywords":("строитель", "монтажник", "отделочник", "штукатур", "плиточник"),"intro":"Вакансии строительных и монтажных специальностей. Уточняйте вид работ, объект, требования к инструменту, оплату и проживание, если оно предлагается."},
+    {"slug":"raznorabochiy","name":"разнорабочего","heading":"Работа разнорабочим","label":"Разнорабочие","keywords":("разнорабоч", "подсобный рабоч"),"intro":"Предложения для разнорабочих и подсобных работников. Изучайте перечень задач, физическую нагрузку, график и порядок выплаты зарплаты."},
+    {"slug":"administrator","name":"администратора","heading":"Работа администратором","label":"Администраторы","keywords":("администратор",),"intro":"Вакансии администраторов в компаниях и организациях. Смотрите круг обязанностей, требования к коммуникации, график и условия оформления."},
+    {"slug":"dizayner","name":"дизайнера","heading":"Работа дизайнером","label":"Дизайнеры","keywords":("дизайнер",),"intro":"Предложения для дизайнеров. Обратите внимание на специализацию, требования к портфолио, программам и формат взаимодействия с командой."},
+    {"slug":"razrabotchik","name":"разработчика","heading":"Работа разработчиком","label":"Разработчики","keywords":("разработчик", "программист"),"intro":"Вакансии разработчиков программного обеспечения. Сравнивайте стек технологий, уровень задач, требования к опыту и формат работы."}
+)
+
+
+def get_seo_profession(slug):
+    return next((dict(item) for item in SEO_PROFESSIONS if item["slug"] == slug), None)
+
+
+def _profession_conditions(profession):
+    return " OR ".join("LOWER(v.title) LIKE LOWER(?)" for _ in profession["keywords"])
+
+
+def list_profession_active_vacancies(slug, limit=50):
+    profession = get_seo_profession(slug)
+    if not profession:
+        return []
+    limit = max(1, min(int(limit), 50))
+    params = tuple("%" + word + "%" for word in profession["keywords"]) + (limit,)
+    with connect() as conn:
+        rows = conn.execute(
+            """SELECT v.id, v.title, v.city, v.salary_min, v.salary_max, v.description, v.created_at,
+                      COALESCE(f.confirmed_at, v.created_at) AS confirmed_at,
+                      e.company_name, e.verification_status
+               FROM vacancies v LEFT JOIN employer_profiles e ON e.id=v.employer_id
+               LEFT JOIN vacancy_freshness f ON f.vacancy_id=v.id
+               WHERE v.status='active' AND (""" + _profession_conditions(profession) + """)
+               ORDER BY v.created_at DESC LIMIT ?""",
+            params,
+        ).fetchall()
+    return [dict(row) for row in rows]
+
+
+def list_active_vacancy_professions(limit=30):
+    limit = max(1, min(int(limit), 30))
+    found = []
+    with connect() as conn:
+        for profession in SEO_PROFESSIONS:
+            params = tuple("%" + word + "%" for word in profession["keywords"])
+            row = conn.execute(
+                """SELECT COUNT(*) AS vacancy_count FROM vacancies v
+                   WHERE v.status='active' AND (""" + _profession_conditions(profession) + ")",
+                params,
+            ).fetchone()
+            if row and row["vacancy_count"] >= 2:
+                found.append({**profession, "vacancy_count": row["vacancy_count"]})
+    found.sort(key=lambda item: (-item["vacancy_count"], item["heading"]))
+    return found[:limit]
+
+
 def list_active_vacancy_cities(limit=100):
     """Return only cities with at least two currently published vacancies."""
     limit = max(1, min(int(limit), 500))

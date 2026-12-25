@@ -20,7 +20,7 @@ from ai_assistant import ask_assistant, AssistantUnavailable
 from ai_web import ai_web_bp
 from ai_tools import ai_tools_bp
 
-from platform_core import (platform_bp, init_platform_db, list_active_vacancies, list_active_vacancy_cities, list_city_active_vacancies,
+from platform_core import (platform_bp, init_platform_db, list_active_vacancies, list_active_vacancy_cities, list_city_active_vacancies, list_active_vacancy_professions, get_seo_profession, list_profession_active_vacancies,
     save_candidate, save_employer, create_vacancy, apply_to_vacancy,
     moderate_vacancy, verify_employer, moderation_queue,
     employer_applications, candidate_applications, update_application_status, withdraw_application,
@@ -890,6 +890,8 @@ def sitemap_xml():
         urls.append(f"{base_url}/vacancy/{int(vacancy['id'])}")
     for city_item in list_active_vacancy_cities(limit=100):
         urls.append(f"{base_url}/rabota-v-gorode/{city_slug(city_item['city'])}")
+    for profession in list_active_vacancy_professions(limit=30):
+        urls.append(f"{base_url}/professiya/{profession['slug']}")
     body = ['<?xml version="1.0" encoding="UTF-8"?>',
             '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">']
     for url in urls:
@@ -923,6 +925,21 @@ def city_landing(slug):
     )
 
 
+@app.route("/professiya/<slug>")
+def profession_landing(slug):
+    profession = get_seo_profession(slug)
+    if not profession:
+        return render_template("not_found.html"), 404
+    vacancies = list_profession_active_vacancies(slug, limit=50)
+    if len(vacancies) < 2:
+        return render_template("not_found.html"), 404
+    return render_template(
+        "profession_landing.html", profession=profession,
+        vacancies=vacancies, account=current_web_account(),
+        csrf_token=csrf_token()
+    )
+
+
 @app.route("/")
 def home():
     city = request.args.get("city", "").strip()[:100]
@@ -940,7 +957,8 @@ def home():
     return render_template(
         "index.html", vacancies=vacancies, city=city,
         query=query, salary_from=salary_from, account=current_web_account(), csrf_token=csrf_token(),
-        city_landings=[dict(item, slug=city_slug(item["city"])) for item in list_active_vacancy_cities(limit=12)]
+        city_landings=[dict(item, slug=city_slug(item["city"])) for item in list_active_vacancy_cities(limit=12)],
+        profession_landings=list_active_vacancy_professions(limit=16)
     )
 
 
