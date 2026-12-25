@@ -10,11 +10,11 @@
     style.textContent = `
       .city-detect-row{display:flex;align-items:center;gap:6px;min-width:0;width:100%}
       .city-detect-row input{flex:1;min-width:0}
-      .city-detect-button{width:34px;height:34px;flex:0 0 34px;display:grid;place-items:center;padding:0;border:1px solid #e4e9f2;border-radius:10px;background:#fff;color:#667085;cursor:pointer;box-shadow:none;transition:background .15s,border-color .15s,color .15s}
+      .city-detect-button{height:28px;flex:0 0 auto;display:inline-flex;align-items:center;justify-content:center;gap:4px;padding:0 8px;border:1px solid #e4e9f2;border-radius:8px;background:#fff;color:#667085;font:600 11px/1 inherit;white-space:nowrap;cursor:pointer;box-shadow:none;transition:background .15s,border-color .15s,color .15s}
       .city-detect-button:hover{background:#fff5f4;border-color:#f1b8b2;color:#c52b21;transform:none;box-shadow:none}
       .city-detect-button:focus-visible{outline:3px solid #d92d2030;outline-offset:2px}
       .city-detect-button:disabled{opacity:.55;cursor:wait}
-      .city-detect-button svg{width:17px;height:17px;display:block}
+      .city-detect-button svg{width:13px;height:13px;display:block;flex:none}
       .city-detect-button.is-loading svg{animation:city-detect-spin 1s linear infinite}
       .city-detect-status{display:block;color:#667085;font-size:11px;font-weight:500;line-height:1.4;margin:5px 0 0}
       .city-detect-status:empty{display:none}
@@ -40,7 +40,7 @@
     button.className = "city-detect-button";
     button.setAttribute("aria-label", "Определить город по местоположению");
     button.title = "Определить город автоматически";
-    button.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="2.5"/></svg>';
+    button.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="2.5"/></svg><span>Авто</span>';
     row.appendChild(button);
     const status = document.createElement("small");
     status.className = "city-detect-status";
