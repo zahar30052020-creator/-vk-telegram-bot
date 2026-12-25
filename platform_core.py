@@ -70,6 +70,8 @@ def connect():
         return PostgresConnection(database_url)
     conn = sqlite3.connect(_db_path(), factory=ClosingConnection)
     conn.row_factory = sqlite3.Row
+    # SQLite LOWER() handles ASCII only; casefold gives correct Russian search matching.
+    conn.create_function("LOWER", 1, lambda value: str(value).casefold() if value is not None else None)
     conn.execute("PRAGMA foreign_keys = ON")
     return conn
 
@@ -357,19 +359,21 @@ def list_active_vacancies(city="", limit=10, query="", salary_from=None):
     conditions = ["status='active'"]
     params = []
     if city:
-        conditions.append("city LIKE ?")
+        conditions.append("LOWER(v.city) LIKE LOWER(?)")
         params.append(f"%{city[:100]}%")
     if query:
-        conditions.append("(title LIKE ? OR description LIKE ?)")
+        conditions.append("(LOWER(v.title) LIKE LOWER(?) OR LOWER(v.description) LIKE LOWER(?))")
         needle = f"%{query[:120]}%"
         params.extend([needle, needle])
     if salary_from is not None:
-        conditions.append("(salary_max IS NULL OR salary_max >= ?)")
+        conditions.append("(v.salary_max IS NOT NULL AND v.salary_max >= ?)")
         params.append(max(0, int(salary_from)))
     sql = (
-        "SELECT id, title, city, salary_min, salary_max, description, created_at "
-        "FROM vacancies WHERE " + " AND ".join(conditions) +
-        " ORDER BY created_at DESC LIMIT ?"
+        "SELECT v.id, v.title, v.city, v.salary_min, v.salary_max, v.description, v.created_at, "
+        "e.company_name, e.verification_status "
+        "FROM vacancies v LEFT JOIN employer_profiles e ON e.id=v.employer_id "
+        "WHERE " + " AND ".join(conditions).replace("status='active'", "v.status='active'") +
+        " ORDER BY v.created_at DESC LIMIT ?"
     )
     params.append(limit)
     with connect() as conn:
