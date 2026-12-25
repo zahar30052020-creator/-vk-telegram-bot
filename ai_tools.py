@@ -7,7 +7,7 @@ import time
 
 from flask import Blueprint, abort, redirect, render_template, request, session
 from ai_assistant import ask_assistant, AssistantUnavailable
-from platform_core import web_account, web_candidate_dashboard, web_employer_dashboard, update_web_candidate_profile, create_web_vacancy
+from platform_core import web_account, web_candidate_dashboard, web_employer_dashboard, update_web_candidate_profile, create_web_vacancy, save_ai_draft, get_ai_draft, delete_ai_draft
 
 ai_tools_bp = Blueprint("ai_tools", __name__)
 _attempts = {}
@@ -83,9 +83,7 @@ def ai_tools():
         abort(403)
 
     error = notice = ""
-    draft = session.get("ai_draft")
-    if not isinstance(draft, dict) or draft.get("role") != role:
-        draft = None
+    draft = get_ai_draft(account["user_id"], role)
     employer = None
     if role == "employer":
         employer = web_employer_dashboard(account["user_id"]).get("employer")
@@ -141,7 +139,7 @@ def ai_tools():
                             except (TypeError, ValueError):
                                 clean_data[key] = None
                     draft = {"role": role, "data": clean_data}
-                    session["ai_draft"] = draft
+                    save_ai_draft(account["user_id"], role, clean_data)
                     notice = "Черновик готов. Проверьте каждое поле — ИИ мог неверно понять исходный текст."
                 except AssistantUnavailable as exc:
                     error = str(exc)
@@ -172,10 +170,14 @@ def ai_tools():
                         submitted["employment_type"]
                     )
                     notice = f"Вакансия №{vacancy_id} отправлена на модерацию."
-                session.pop("ai_draft", None)
+                delete_ai_draft(account["user_id"])
                 draft = None
             except (ValueError, TypeError) as exc:
                 error = str(exc) or "Проверьте поля черновика."
+        elif action == "discard":
+            delete_ai_draft(account["user_id"])
+            draft = None
+            notice = "Черновик удалён."
         else:
             error = "Неизвестное действие."
 
