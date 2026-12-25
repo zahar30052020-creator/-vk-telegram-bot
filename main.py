@@ -703,7 +703,8 @@ MAIN_MENU = {
         [{"text": "🏢 Компания"}, {"text": "➕ Вакансия"}],
         [{"text": "📨 Отклики"}, {"text": "📥 Входящие"}],
         [{"text": "📊 Кабинет"}, {"text": "📣 Реклама"}],
-        [{"text": "🌐 Сайт"}, {"text": "🤖 Помощник"}]
+        [{"text": "🌐 Сайт"}, {"text": "🤖 Помощник"}],
+        [{"text": "🤝 Подбор"}, {"text": "🔍 Кандидаты"}]
     ],
     "resize_keyboard": True,
     "is_persistent": True,
@@ -1694,7 +1695,7 @@ def webhook():
             except ValueError as error:
                 send(chat_id, str(error))
 
-    elif command.startswith("/apply"):
+    elif command == "/apply" or command.startswith("/apply "):
         parts = command[len("/apply"):].strip().split(maxsplit=1)
         if not parts or not parts[0].isdigit():
             send(chat_id, "Формат: /apply ID_вакансии [короткое сопроводительное сообщение]")

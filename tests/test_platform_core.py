@@ -198,7 +198,7 @@ class PlatformCoreTests(unittest.TestCase):
     def test_telegram_main_menu_has_balanced_two_button_rows_and_site_link(self):
         import main
         rows = main.MAIN_MENU["keyboard"]
-        self.assertEqual(len(rows), 5)
+        self.assertEqual(len(rows), 6)
         self.assertTrue(all(len(row) == 2 for row in rows))
         labels = [button["text"] for row in rows for button in row]
         self.assertIn("🌐 Сайт", labels)
@@ -206,6 +206,7 @@ class PlatformCoreTests(unittest.TestCase):
         self.assertEqual(main.MENU_COMMANDS["📨 Отклики"], "/myapplications")
         self.assertEqual(main.MENU_COMMANDS["📥 Входящие"], "/applications")
         self.assertEqual(main.MENU_COMMANDS["🤝 Подбор"], "/matches")
+        self.assertEqual(main.MENU_COMMANDS["🔍 Кандидаты"], "/findcandidates")
         self.assertTrue(all(label in main.MENU_COMMANDS for label in labels))
 
     def test_web_candidate_account_authentication_and_private_profile(self):
