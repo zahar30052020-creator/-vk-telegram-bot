@@ -30,7 +30,7 @@ from platform_core import (platform_bp, init_platform_db, list_active_vacancies,
     set_candidate_visibility, search_visible_candidates,
     employer_review_queue, reject_employer,
     create_web_account, authenticate_web_account, web_account,
-    CANDIDATE_PROFESSION_AREAS, search_candidate_professions, update_web_candidate_profile, save_candidate_photo,
+    CANDIDATE_PROFESSION_AREAS, search_candidate_professions, is_valid_candidate_profession, update_web_candidate_profile, save_candidate_photo,
     delete_candidate_photo, get_candidate_photo, apply_web_user, toggle_saved_vacancy,
     web_candidate_dashboard, create_web_vacancy, web_employer_dashboard,
     web_update_application_status, get_active_vacancy, withdraw_web_application,
@@ -1056,6 +1056,9 @@ def web_register():
             error = "Пароли не совпадают."
         else:
             try:
+                desired_position = request.form.get("desired_position", "").strip()
+                if role == "candidate" and not is_valid_candidate_profession(desired_position):
+                    raise ValueError("Выберите профессию из предложенного списка.")
                 account = create_web_account(
                     request.form.get("email", ""),
                     password,
@@ -1064,7 +1067,7 @@ def web_register():
                     city=request.form.get("city", ""),
                     company_name=request.form.get("company_name", ""),
                     contact_name=request.form.get("contact_name", ""),
-                    desired_position=request.form.get("desired_position", ""),
+                    desired_position=desired_position,
                 )
                 session.clear()
                 session["web_user_id"] = account["user_id"]
