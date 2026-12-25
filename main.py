@@ -996,6 +996,9 @@ def web_signin():
             session["web_role"] = account["role"]
             session.permanent = True
             session["csrf_token"] = secrets.token_urlsafe(32)
+            next_url = request.args.get("next", "")
+            if next_url.startswith("/") and not next_url.startswith("//"):
+                return redirect(next_url, code=303)
             return redirect("/account", code=303)
         error = "Не удалось войти. Проверьте почту и пароль."
     return render_template("signin.html", error=error, csrf_token=csrf_token())
