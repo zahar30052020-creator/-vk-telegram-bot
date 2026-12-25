@@ -1219,7 +1219,7 @@ def web_candidate_portal():
     profile = data.get("profile") or {}
     completion_fields = [
         ("Имя", profile.get("display_name")),
-        ("Желаемые профессии", profile.get("desired_positions") or profile.get("desired_position")),
+        ("Желаемые профессии", profile.get("desired_positions") or profile.get("desired_position") or profile.get("open_to_any")),
         ("Профессиональная область", profile.get("profession_area")),
         ("Город", profile.get("city")),
         ("Желаемая зарплата", profile.get("desired_salary_min")),
