@@ -14,7 +14,7 @@ from flask import Flask, request, redirect, session
 from html.parser import HTMLParser
 from urllib.parse import urlencode, urlparse, parse_qs, unquote
 
-from platform_core import platform_bp, init_platform_db, list_active_vacancies
+from platform_core import (platform_bp, init_platform_db, list_active_vacancies,\n    save_candidate, save_employer, create_vacancy, apply_to_vacancy,\n    moderate_vacancy, verify_employer, moderation_queue)
 
 app = Flask(__name__)
 app.register_blueprint(platform_bp)
@@ -746,7 +746,10 @@ def webhook():
     message = data.get("message", {})
 
     chat_id = message.get("chat", {}).get("id")
+    user_id = message.get("from", {}).get("id") or chat_id
     command = (message.get("text") or "").strip()
+    admin_ids = {value.strip() for value in os.environ.get("ADMIN_TELEGRAM_IDS", "").split(",") if value.strip()}
+    is_admin = str(user_id) in admin_ids
 
     if not chat_id:
         return "ok", 200
@@ -771,12 +774,98 @@ def webhook():
     elif command.startswith("/platform"):
         send(chat_id, "Платформа «Работа рядом» подключена.\nКаталог вакансий: /jobs\nПроверка сервиса: /platform/health")
 
+    elif command.startswith("/candidate"):
+        parts = [part.strip() for part in command[len("/candidate"):].split("|")]
+        if len(parts) < 2 or not parts[0] or not parts[1]:
+            send(chat_id, "Формат анкеты:\n/candidate Имя | Город | Желаемая зарплата | Навыки | Опыт\nКонтакты остаются закрытыми.")
+        else:
+            try:
+                salary = int(parts[2]) if len(parts) > 2 and parts[2] else None
+                save_candidate(user_id, parts[0], parts[1], salary,
+                               parts[3] if len(parts) > 3 else "",
+                               parts[4] if len(parts) > 4 else "")
+                send(chat_id, "Анкета сохранена. По умолчанию она закрыта от работодателей. Для поиска вакансий: /jobs [город].")
+            except ValueError:
+                send(chat_id, "Зарплата должна быть целым числом в рублях.")
+
+    elif command.startswith("/employer"):
+        parts = [part.strip() for part in command[len("/employer"):].split("|")]
+        if len(parts) < 1 or not parts[0]:
+            send(chat_id, "Формат: /employer Название компании | Контактное лицо")
+        else:
+            employer_id = save_employer(user_id, parts[0], parts[1] if len(parts) > 1 else "")
+            send(chat_id, f"Заявка работодателя создана. ID: {employer_id}. Статус проверки: ожидает подтверждения.")
+
+    elif command.startswith("/newvacancy"):
+        parts = [part.strip() for part in command[len("/newvacancy"):].split("|")]
+        if len(parts) < 5 or not parts[0] or not parts[1] or not parts[4]:
+            send(chat_id, "Формат:\n/newvacancy Должность | Город | Зарплата от | Зарплата до | Описание")
+        else:
+            try:
+                salary_min = int(parts[2]) if parts[2] else None
+                salary_max = int(parts[3]) if parts[3] else None
+                if salary_min is not None and salary_max is not None and salary_min > salary_max:
+                    raise ValueError("Минимальная зарплата выше максимальной.")
+                vacancy_id = create_vacancy(user_id, parts[0], parts[1], parts[4], salary_min, salary_max)
+                send(chat_id, f"Вакансия отправлена на проверку. ID: {vacancy_id}. До одобрения она не видна в общем каталоге.")
+            except ValueError as error:
+                send(chat_id, str(error))
+
+    elif command.startswith("/apply"):
+        parts = command[len("/apply"):].strip().split(maxsplit=1)
+        if not parts or not parts[0].isdigit():
+            send(chat_id, "Формат: /apply ID_вакансии [короткое сопроводительное сообщение]")
+        else:
+            try:
+                application_id = apply_to_vacancy(user_id, int(parts[0]), parts[1] if len(parts) > 1 else "")
+                send(chat_id, f"Отклик №{application_id} отправлен работодателю.")
+            except ValueError as error:
+                send(chat_id, str(error))
+
+    elif command.startswith("/moderation"):
+        if not is_admin:
+            send(chat_id, "Команда доступна только администратору.")
+        else:
+            queue = moderation_queue()
+            if not queue:
+                send(chat_id, "Очередь модерации пуста.")
+            else:
+                for item in queue:
+                    send(chat_id, f"Вакансия #{item['id']}: {item['title']}\n{item['company_name'] or 'Компания не указана'} · {item['city']}\nРаботодатель: {item['verification_status']}\n/verify {item['id']} — подтвердить работодателя\n/approve {item['id']} — опубликовать после проверки\n/reject {item['id']} — отклонить")
+
+    elif command.startswith("/verify"):
+        if not is_admin:
+            send(chat_id, "Команда доступна только администратору.")
+        else:
+            parts = command.split()
+            try:
+                verify_employer(user_id, int(parts[1]))
+                send(chat_id, "Работодатель подтверждён.")
+            except (ValueError, IndexError) as error:
+                send(chat_id, str(error) or "Формат: /verify ID_работодателя")
+
+    elif command.startswith("/approve") or command.startswith("/reject"):
+        if not is_admin:
+            send(chat_id, "Команда доступна только администратору.")
+        else:
+            parts = command.split()
+            try:
+                decision = "active" if parts[0] == "/approve" else "rejected"
+                moderate_vacancy(user_id, int(parts[1]), decision)
+                send(chat_id, "Вакансия опубликована." if decision == "active" else "Вакансия отклонена.")
+            except (ValueError, IndexError) as error:
+                send(chat_id, str(error) or "Укажи ID вакансии.")
+
     elif command.startswith("/start"):
         send(
             chat_id,
             "Работа рядом — единая платформа вакансий и поиска работы.\n\n"
             "/jobs [город] — посмотреть опубликованные вакансии\n"
-            "/platform — информация о платформе\n\n"
+            "/platform — информация о платформе\n"
+            "/candidate — создать анкету соискателя\n"
+            "/employer — регистрация работодателя\n"
+            "/newvacancy — подать вакансию на проверку\n"
+            "/apply ID — откликнуться на вакансию\n\n"
             "Инструменты VK-сообществ:\n"
             "/login — подключить VK\n"
             "/search — широкий поиск по всем тематикам\n"
@@ -784,6 +873,8 @@ def webhook():
             "/database — показать базу\n"
             "/candidates — показать подходящие по настройкам группы\n"
             "/export — выгрузить общий CSV-каталог\n\n"
+            "Работодателям: сначала /employer, затем /newvacancy.\n"
+            "Соискателям: /candidate, затем /jobs и /apply ID.\n\n"
             "Пришли CSV из TargetHunter прямо сюда — бот объединит ссылки и уберёт дубли."
         )
 
