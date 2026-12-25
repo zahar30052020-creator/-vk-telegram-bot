@@ -73,7 +73,7 @@ def _ask_deepseek(question, instructions):
     choices = payload.get("choices") or []
     answer = choices[0].get("message", {}).get("content", "") if choices else ""
     if isinstance(answer, list):
-        answer = "\\n".join(
+        answer = "\n".join(
             part.get("text", "") for part in answer if isinstance(part, dict)
         )
     return str(answer or "").strip()
@@ -108,7 +108,7 @@ def _ask_openai(question, instructions):
             for part in item.get("content", []):
                 if part.get("type") == "output_text" and part.get("text"):
                     chunks.append(part["text"])
-    return "\\n".join(chunks).strip()
+    return "\n".join(chunks).strip()
 
 
 def ask_assistant(question, role=None):
@@ -121,7 +121,7 @@ def ask_assistant(question, role=None):
         raise ValueError("Режим: candidate или employer.")
 
     provider = os.environ.get("AI_PROVIDER", "deepseek").strip().lower()
-    instructions = BASE_INSTRUCTIONS + "\\n\\n" + ROLE_INSTRUCTIONS[role or "general"]
+    instructions = BASE_INSTRUCTIONS + "\n\n" + ROLE_INSTRUCTIONS[role or "general"]
     try:
         if provider == "deepseek":
             answer = _ask_deepseek(question, instructions)
