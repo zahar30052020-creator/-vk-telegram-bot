@@ -960,4 +960,7 @@ class PlatformCoreTests(unittest.TestCase):
         profile = platform_core.web_candidate_dashboard(account["user_id"])["profile"]
         self.assertEqual(profile["desired_positions"], ["Водитель"])
 
+
+
+if __name__ == "__main__":
     unittest.main()
