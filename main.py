@@ -355,17 +355,39 @@ def extract_vk_urls(urls):
 
 
 def public_web_group_search(query):
-    # Поиск только публичных ссылок на сообщества; никаких действий от имени пользователя.
-    search_query = f"site:vk.com (club OR public) {query}"
-    headers = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/131 Safari/537.36"}
+    # Предпочтительный источник — структурированный Brave Search API.
+    # Ключ хранится только в переменной окружения Render BRAVE_API_KEY.
+    search_query = f"site:vk.com {query}"
+    api_key = os.environ.get("BRAVE_API_KEY")
     errors = []
 
-    # Bing RSS.
+    if api_key:
+        try:
+            response = requests.get(
+                "https://api.search.brave.com/res/v1/web/search",
+                params={"q": search_query, "count": 20, "safesearch": "moderate"},
+                headers={"Accept": "application/json", "X-Subscription-Token": api_key},
+                timeout=20
+            )
+            response.raise_for_status()
+            payload = response.json()
+            results = payload.get("web", {}).get("results", [])
+            urls = [item.get("url", "") for item in results]
+            links = extract_vk_urls(urls)
+            if links:
+                return links
+            errors.append("Brave: в выдаче нет ссылок на сообщества VK")
+        except Exception as error:
+            errors.append(f"Brave: {type(error).__name__}: {str(error)[:160]}")
+    else:
+        errors.append("Brave: не задан BRAVE_API_KEY в Render Environment")
+
+    # Резервный поиск через Bing RSS.
     try:
         response = requests.get(
             "https://www.bing.com/search",
             params={"format": "rss", "q": search_query},
-            headers=headers,
+            headers={"User-Agent": "Mozilla/5.0"},
             timeout=12
         )
         response.raise_for_status()
@@ -379,49 +401,7 @@ def public_web_group_search(query):
     except Exception as error:
         errors.append(f"Bing: {type(error).__name__}: {str(error)[:140]}")
 
-    # DuckDuckGo HTML.
-    try:
-        response = requests.get(
-            "https://html.duckduckgo.com/html/",
-            params={"q": search_query},
-            headers=headers,
-            timeout=12
-        )
-        response.raise_for_status()
-        parser = SearchResultParser()
-        parser.feed(response.text)
-        urls = []
-        for href in parser.links:
-            if "duckduckgo.com/l/" in href:
-                values = parse_qs(urlparse(href).query)
-                href = unquote(values.get("uddg", [""])[0])
-            urls.append(href)
-        links = extract_vk_urls(urls)
-        if links:
-            return links
-        errors.append("DuckDuckGo: выдача без ссылок VK")
-    except Exception as error:
-        errors.append(f"DuckDuckGo: {type(error).__name__}: {str(error)[:140]}")
-
-    # Google HTML — третий независимый индекс.
-    try:
-        response = requests.get(
-            "https://www.google.com/search",
-            params={"q": search_query, "num": 50},
-            headers=headers,
-            timeout=12
-        )
-        response.raise_for_status()
-        parser = SearchResultParser()
-        parser.feed(response.text)
-        links = extract_vk_urls(parser.links)
-        if links:
-            return links
-        errors.append("Google: выдача без ссылок VK")
-    except Exception as error:
-        errors.append(f"Google: {type(error).__name__}: {str(error)[:140]}")
-
-    raise Exception(" | ".join(errors) if errors else "поисковики не вернули ссылки")
+    raise Exception(" | ".join(errors))
 
 def send_public_web_results(chat_id, terms):
     send(
