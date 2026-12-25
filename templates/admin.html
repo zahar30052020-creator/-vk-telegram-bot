@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#D92D20"><title>Админ-панель · Работа рядом</title>
+<link rel="stylesheet" href="/static/portal.css">
+<style>
+.admin-wrap{max-width:1280px;margin:0 auto;padding:24px 18px 60px}
+.admin-top{display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap}
+.admin-nav{display:flex;gap:8px;flex-wrap:wrap;margin:18px 0 24px}
+.admin-nav a{padding:9px 13px;border:1px solid #e5e7eb;border-radius:9px;text-decoration:none;color:inherit;background:#fff}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:12px;margin:18px 0 24px}
+.stat{background:#fff;border:1px solid #e5e7eb;border-radius:12px;padding:15px}
+.stat b{display:block;font-size:25px;margin-top:5px}
+.admin-section{background:#fff;border:1px solid #e5e7eb;border-radius:14px;padding:18px;margin:16px 0;scroll-margin-top:16px}
+.admin-section h2{margin-top:0}
+.admin-item{padding:14px 0;border-top:1px solid #eceff2}
+.admin-item:first-of-type{border-top:0}
+.admin-meta{color:#667085;font-size:13px;margin:5px 0}
+.admin-actions{display:flex;gap:8px;align-items:end;flex-wrap:wrap;margin-top:10px}
+.admin-actions label{flex:1;min-width:180px}
+.admin-actions input{max-width:100%}
+.admin-actions button{width:auto;margin:0}
+.admin-actions .danger{background:#b42318}
+.admin-actions .secondary{background:#fff;color:#344054;border:1px solid #d0d5dd}
+.admin-empty{color:#667085;padding:10px 0}
+.admin-search{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}
+.admin-search input{flex:1;min-width:180px}
+.pill{display:inline-block;border-radius:999px;padding:3px 8px;background:#f2f4f7;font-size:12px}
+.pill.bad{background:#fee4e2;color:#b42318}
+@media(max-width:600px){.admin-wrap{padding:16px 12px 40px}.admin-section{padding:13px}.admin-actions>*{width:100%}.admin-actions button{width:100%}}
+</style>
+</head>
+<body>
+<header><a href="/">Работа рядом</a><nav><a href="/">Сайт</a><a href="/account">Мой кабинет</a><form method="post" action="/logout"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button class="link">Выйти</button></form></nav></header>
+<main class="admin-wrap">
+<div class="admin-top"><div><h1>Панель администратора</h1><p class="muted">{{ account.email }} · Управление платформой</p></div><span class="pill">Доступ администратора</span></div>
+{% if error %}<p class="error">{{ error }}</p>{% endif %}{% if notice %}<p class="success">{{ notice }}</p>{% endif %}
+<nav class="admin-nav"><a href="#overview">Обзор</a><a href="#users">Пользователи</a><a href="#vacancies">Вакансии</a><a href="#employers">Работодатели</a><a href="#reports">Жалобы</a><a href="#campaigns">Реклама</a></nav>
+<section id="overview"><h2>Состояние платформы</h2><div class="stats">
+<div class="stat">Пользователи<b>{{ stats.users }}</b></div><div class="stat">Вакансии всего<b>{{ stats.vacancies }}</b></div><div class="stat">Активные вакансии<b>{{ stats.active_vacancies }}</b></div><div class="stat">Отклики<b>{{ stats.applications }}</b></div><div class="stat">Блокировки<b>{{ stats.bans }}</b></div><div class="stat">На модерации<b>{{ stats.pending_vacancies }}</b></div><div class="stat">Работодатели<b>{{ stats.pending_employers }}</b></div><div class="stat">Жалобы<b>{{ stats.pending_reports }}</b></div><div class="stat">Реклама<b>{{ stats.pending_campaigns }}</b></div>
+</div></section>
+
+<section class="admin-section" id="users"><h2>Пользователи и блокировки</h2>
+<form class="admin-search" method="get" action="/admin"><input name="q" value="{{ search }}" placeholder="Поиск: ID, email, Telegram ID или роль"><button>Найти</button>{% if search %}<a class="secondary" href="/admin#users">Сбросить</a>{% endif %}</form>
+{% for u in users %}
+<article class="admin-item"><b>#{{ u.id }} · {{ u.email or ('Telegram ID ' ~ u.channel_user_id) }}</b>
+<div class="admin-meta">{{ u.channel }} · {{ u.role }} · {% if u.ban_reason is not none %}<span class="pill bad">Заблокирован</span> Причина: {{ u.ban_reason or 'не указана' }} · {{ u.banned_at }}{% else %}<span class="pill">Активен</span>{% endif %}</div>
+{% if u.ban_reason is not none %}
+<form class="admin-actions" method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="action" value="unban"><input type="hidden" name="user_id" value="{{ u.id }}"><button class="secondary">Разблокировать</button></form>
+{% else %}
+<form class="admin-actions" method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="action" value="ban"><input type="hidden" name="user_id" value="{{ u.id }}"><label>Причина блокировки<input name="reason" maxlength="500" placeholder="Например, спам или мошенничество" required></label><button class="danger">Заблокировать</button></form>
+{% endif %}</article>
+{% else %}<p class="admin-empty">Пользователи не найдены.</p>{% endfor %}
+<p class="admin-meta">Показано не более 100 последних аккаунтов. Бан закрывает доступ к сайту и повторный вход.</p>
+</section>
+
+<section class="admin-section" id="vacancies"><h2>Модерация вакансий</h2>
+{% for v in vacancies %}<article class="admin-item"><b>#{{ v.id }} · {{ v.title }}</b><div class="admin-meta">{{ v.company_name or 'Работодатель не указан' }} · {{ v.city }} · проверка компании: {{ v.verification_status or 'нет данных' }}</div>
+<form class="admin-actions" method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="action" value="vacancy"><input type="hidden" name="entity_id" value="{{ v.id }}"><label>Комментарий<input name="reason" maxlength="500" placeholder="Причина отклонения (необязательно)"></label><button name="decision" value="active">Опубликовать</button><button class="danger" name="decision" value="rejected">Отклонить</button></form></article>
+{% else %}<p class="admin-empty">Нет вакансий, ожидающих проверки.</p>{% endfor %}
+</section>
+
+<section class="admin-section" id="employers"><h2>Проверка работодателей</h2>
+{% for e in employers %}<article class="admin-item"><b>#{{ e.id }} · {{ e.company_name }}</b><div class="admin-meta">Контакт: {{ e.contact_name or 'не указан' }} · канал ID: {{ e.channel_user_id }}</div>
+<form class="admin-actions" method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="action" value="employer"><input type="hidden" name="entity_id" value="{{ e.id }}"><label>Комментарий<input name="reason" maxlength="500" placeholder="Комментарий"></label><button name="decision" value="verified">Подтвердить</button><button class="danger" name="decision" value="rejected">Отклонить</button></form></article>
+{% else %}<p class="admin-empty">Нет работодателей на проверке.</p>{% endfor %}
+</section>
+
+<section class="admin-section" id="reports"><h2>Жалобы на вакансии</h2>
+{% for r in reports %}<article class="admin-item"><b>Жалоба #{{ r.id }} · вакансия #{{ r.vacancy_id }} — {{ r.title }}</b><div class="admin-meta">{{ r.city }} · причина: {{ r.reason }} · отправитель: {{ r.channel }} {{ r.channel_user_id }}</div><p>{{ r.details or 'Комментарий не добавлен.' }}</p>
+<form class="admin-actions" method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="action" value="report"><input type="hidden" name="entity_id" value="{{ r.id }}"><label>Комментарий<input name="reason" maxlength="500" placeholder="Комментарий модератора"></label><button name="decision" value="reviewed">Проверено</button><button class="secondary" name="decision" value="dismissed">Отклонить жалобу</button><button class="danger" name="decision" value="removed">Снять вакансию</button></form></article>
+{% else %}<p class="admin-empty">Новых жалоб нет.</p>{% endfor %}
+</section>
+
+<section class="admin-section" id="campaigns"><h2>Рекламные кампании</h2>
+{% for c in campaigns %}<article class="admin-item"><b>Кампания #{{ c.id }} · {{ c.title }}</b><div class="admin-meta">{{ c.company_name }} · {{ c.placement }} · бюджет: {{ c.budget or 'не указан' }}</div><p>{{ c.body }}</p><p><a href="{{ c.destination_url }}" target="_blank" rel="noopener noreferrer">Открыть целевую ссылку ↗</a></p>
+<form class="admin-actions" method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="action" value="campaign"><input type="hidden" name="entity_id" value="{{ c.id }}"><label>Комментарий рекламодателю<input name="reason" maxlength="500" placeholder="Комментарий"></label><button name="decision" value="approved">Одобрить заявку</button><button class="danger" name="decision" value="rejected">Отклонить</button></form></article>
+{% else %}<p class="admin-empty">Нет рекламных кампаний на модерации.</p>{% endfor %}
+<p class="admin-meta">Одобрение заявки не означает автоматическую публикацию рекламы. Маркировка, ERID и отчётность должны быть настроены отдельно.</p>
+</section>
+</main></body></html>
