@@ -24,6 +24,7 @@ from platform_core import (platform_bp, init_platform_db, list_active_vacancies,
 
 app = Flask(__name__)
 app.register_blueprint(platform_bp)
+init_platform_db()
 app.secret_key = os.environ.get("APP_SECRET", secrets.token_hex(32))
 
 TOKEN = os.environ.get("BOT_TOKEN")
