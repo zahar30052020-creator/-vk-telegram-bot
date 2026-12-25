@@ -201,7 +201,7 @@ def _password_digest(password, salt=None):
 
 def create_web_account(email, password, role, display_name="", city="", company_name="", contact_name=""):
     email = (email or "").strip().lower()
-    if not re.fullmatch(r"[^\\s@]+@[^\\s@]+\\.[^\\s@]+", email) or len(email) > 254:
+    if not re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", email) or len(email) > 254:
         raise ValueError("Введите корректный адрес электронной почты.")
     if len(password or "") < 10 or len(password or "") > 128:
         raise ValueError("Пароль должен содержать от 10 до 128 символов.")
