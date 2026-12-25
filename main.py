@@ -9,7 +9,8 @@ import threading
 import time
 
 from flask import Flask, request, redirect, session
-from urllib.parse import urlencode
+from html.parser import HTMLParser
+from urllib.parse import urlencode, urlparse, parse_qs, unquote
 
 app = Flask(__name__)
 app.secret_key = os.environ.get("APP_SECRET", secrets.token_hex(32))
@@ -319,6 +320,98 @@ def vk_search_one(query):
     return found
 
 
+class SearchResultParser(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.links = []
+        self._capture = False
+
+    def handle_starttag(self, tag, attrs):
+        if tag != "a":
+            return
+        attrs = dict(attrs)
+        classes = attrs.get("class", "").split()
+        href = attrs.get("href", "")
+        if "result__a" in classes and href:
+            self.links.append(href)
+
+
+def public_web_group_search(query):
+    # Резервный поиск по публично индексируемым страницам VK.
+    # Он не использует аккаунт, cookies или закрытые данные.
+    response = requests.get(
+        "https://html.duckduckgo.com/html/",
+        params={"q": f"site:vk.com {query} сообщество"},
+        headers={"User-Agent": "Mozilla/5.0"},
+        timeout=20
+    )
+    response.raise_for_status()
+
+    parser = SearchResultParser()
+    parser.feed(response.text)
+
+    found = []
+    for href in parser.links:
+        if "duckduckgo.com/l/" in href:
+            values = parse_qs(urlparse(href).query)
+            href = unquote(values.get("uddg", [""])[0])
+
+        parsed = urlparse(href)
+        host = (parsed.netloc or "").lower()
+        if host not in ("vk.com", "www.vk.com"):
+            continue
+
+        path = parsed.path.strip("/")
+        if not path or path.startswith(("id", "photo", "video", "wall", "feed")):
+            continue
+
+        clean_url = f"https://vk.com/{path}"
+        if clean_url not in found:
+            found.append(clean_url)
+
+    return found
+
+
+def send_public_web_results(chat_id, terms):
+    send(
+        chat_id,
+        "VK отклонил API-поиск. Переключаюсь на поиск по открытым "
+        "страницам, которые индексируются поисковиком. "
+        "Это предварительные ссылки: право прямой публикации "
+        "нужно проверить в каждом сообществе."
+    )
+
+    links = []
+    seen = set()
+
+    for query in terms:
+        try:
+            for url in public_web_group_search(query):
+                if url not in seen:
+                    seen.add(url)
+                    links.append((query, url))
+                if len(links) >= 30:
+                    break
+        except Exception:
+            pass
+
+        if len(links) >= 30:
+            break
+        time.sleep(0.5)
+
+    if not links:
+        send(
+            chat_id,
+            "Поисковик не вернул публичные ссылки VK. "
+            "Автоматический API-поиск VK пока недоступен."
+        )
+        return
+
+    send(chat_id, f"Найдено предварительных ссылок: {len(links)}")
+    for query, url in links:
+        send(chat_id, f"{url}\nЗапрос: {query}")
+
+
 def search_worker(chat_id, terms):
     if not search_lock.acquire(blocking=False):
         send(chat_id, "Поиск уже выполняется. Дождись его завершения.")
@@ -350,13 +443,7 @@ def search_worker(chat_id, terms):
             except Exception as error:
                 errors += 1
                 if "VK_TOKEN_PROFILE_TYPE" in str(error):
-                    send(
-                        chat_id,
-                        "Поиск остановлен. VK отклонил токен VK ID: "
-                        "этот тип токена не поддерживает groups.search. "
-                        "Повторная авторизация не поможет; нужен другой "
-                        "официально поддерживаемый способ доступа к поиску."
-                    )
+                    send_public_web_results(chat_id, terms)
                     return
 
                 send(chat_id, f"Запрос «{query}»: {error}")
