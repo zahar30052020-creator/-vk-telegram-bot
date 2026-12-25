@@ -33,7 +33,7 @@ from platform_core import (platform_bp, init_platform_db, list_active_vacancies,
     web_candidate_dashboard, create_web_vacancy, web_employer_dashboard,
     web_update_application_status, get_active_vacancy, withdraw_web_application,
     send_application_message, get_application_messages, web_update_vacancy_status,
-    confirm_vacancy_freshness, report_vacancy, list_vacancy_reports, resolve_vacancy_report, get_user_notifications, save_search, list_saved_searches, delete_saved_search, search_web_visible_candidates, create_candidate_invitation, respond_to_candidate_invitation, get_web_vacancy_for_edit, update_web_vacancy_details, match_vacancies_for_candidate, match_candidates_for_employer, telegram_matching_role, create_ad_inquiry)
+    confirm_vacancy_freshness, report_vacancy, list_vacancy_reports, resolve_vacancy_report, get_user_notifications, save_search, list_saved_searches, delete_saved_search, search_web_visible_candidates, create_candidate_invitation, respond_to_candidate_invitation, get_web_vacancy_for_edit, update_web_vacancy_details, match_vacancies_for_candidate, match_candidates_for_employer, telegram_matching_role, create_ad_inquiry, create_ad_campaign, list_ad_campaigns, list_pending_ad_campaigns, moderate_ad_campaign, set_ad_campaign_status)
 
 app = Flask(__name__)
 app.register_blueprint(platform_bp)
@@ -824,6 +824,40 @@ def advertise():
         except ValueError as exc:
             error = str(exc)
     return render_template("advertise.html", error=error, submitted=False, csrf_token=csrf_token())
+
+
+@app.route("/advertiser", methods=["GET", "POST"])
+def advertiser_portal():
+    account = current_web_account()
+    if not account:
+        return redirect("/signin?next=/advertiser", code=303)
+    error = ""
+    notice = ""
+    if request.method == "POST":
+        if not valid_csrf():
+            return "Форма устарела. Обновите страницу и попробуйте снова.", 400
+        try:
+            if request.form.get("action", "create") == "pause":
+                set_ad_campaign_status(account["user_id"], int(request.form.get("campaign_id", "0")))
+                notice = "Размещение приостановлено."
+            else:
+                campaign_id = create_ad_campaign(
+                    account["user_id"], request.form.get("company_name", ""), request.form.get("title", ""),
+                    request.form.get("body", ""), request.form.get("destination_url", ""),
+                    request.form.get("placement", ""), request.form.get("budget", "")
+                )
+                admin_ids = {v.strip() for v in os.environ.get("ADMIN_TELEGRAM_IDS", "").split(",") if v.strip()}
+                message = (f"НОВАЯ РЕКЛАМНАЯ КАМПАНИЯ #{campaign_id}\\n"
+                           f"{request.form.get('company_name', '')[:180]} · {request.form.get('title', '')[:100]}\\n"
+                           f"Формат: {request.form.get('placement', '')[:40]}\\n"
+                           f"{request.form.get('destination_url', '')[:500]}\\n/ads")
+                for admin_id in admin_ids:
+                    send(admin_id, message)
+                notice = "Заявка отправлена на модерацию. До одобрения реклама не публикуется."
+        except (ValueError, TypeError) as exc:
+            error = str(exc) or "Проверьте введённые данные."
+    return render_template("advertiser.html", account=account, campaigns=list_ad_campaigns(account["user_id"]),
+                           error=error, notice=notice, csrf_token=csrf_token())
 
 
 @app.route("/")
@@ -1811,6 +1845,32 @@ def webhook():
             except (ValueError, IndexError) as error:
                 send(chat_id, str(error) or "Укажи ID вакансии.")
 
+    elif command.startswith("/ads"):
+        if not is_admin:
+            send(chat_id, "Команда доступна только администратору.")
+        else:
+            campaigns = list_pending_ad_campaigns()
+            if not campaigns:
+                send(chat_id, "Новых рекламных кампаний на модерации нет.")
+            else:
+                chunks = []
+                for item in campaigns:
+                    chunks.append(
+                        f"Реклама #{item['id']} · {item['company_name']}\\n{item['title']}\\n"
+                        f"{item['body'] or 'Без описания'}\\nФормат: {item['placement']} · бюджет: {item['budget'] or 'не указан'}\\n"
+                        f"{item['destination_url']}\\n/adapprove {item['id']} · /adreject {item['id']}"
+                    )
+                send(chat_id, "\\n\\n".join(chunks)[:3900])
+    elif command.startswith("/adapprove") or command.startswith("/adreject"):
+        if not is_admin:
+            send(chat_id, "Команда доступна только администратору.")
+        else:
+            parts = command.split(maxsplit=1)
+            try:
+                moderate_ad_campaign(int(parts[1]), "approved" if parts[0] == "/adapprove" else "rejected")
+                send(chat_id, "Рекламная заявка обработана. Перед фактической публикацией проверьте маркировку и сведения о рекламодателе.")
+            except (ValueError, IndexError) as error:
+                send(chat_id, str(error) or "Укажи ID рекламной заявки.")
     elif command.startswith("/reports"):
         if not is_admin:
             send(chat_id, "Команда доступна только администратору.")
