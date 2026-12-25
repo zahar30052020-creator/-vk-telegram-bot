@@ -152,12 +152,32 @@ CANDIDATE_PROFESSIONS = (
 )
 
 
+CANDIDATE_POPULAR_PROFESSIONS = (
+    "Администратор",
+    "Менеджер по продажам",
+    "Водитель",
+    "Продавец-консультант",
+    "Бухгалтер",
+    "Курьер",
+    "Кладовщик",
+    "Повар",
+    "Уборщик помещений",
+    "Оператор call-центра",
+    "Медицинская сестра",
+    "Электрик",
+)
+
+
 def search_candidate_professions(query="", limit=12):
     """Return selectable profession titles plus real titles used by active vacancies."""
     query = (query or "").strip()[:80]
     limit = max(1, min(int(limit), 20))
     needle = query.casefold()
-    curated = [title for title in CANDIDATE_PROFESSIONS if not needle or needle in title.casefold()]
+    if needle:
+        curated = [title for title in CANDIDATE_PROFESSIONS if needle in title.casefold()]
+    else:
+        popular = list(CANDIDATE_POPULAR_PROFESSIONS)
+        curated = popular + [title for title in CANDIDATE_PROFESSIONS if title not in popular]
     live_titles = []
     if len(query) >= 2:
         with connect() as conn:
