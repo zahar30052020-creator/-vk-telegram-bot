@@ -15,7 +15,7 @@
 <h1>Создайте аккаунт</h1>
 <p class="registration-intro">Найдите работу или подходящих сотрудников. Регистрация займёт пару минут.</p>
 {% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
-<form method="post" id="register-form" novalidate>
+<form method="post" id="register-form">
 <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
 <label aria-hidden="true" class="honeypot">Не заполняйте это поле<input name="website" type="text" tabindex="-1" autocomplete="off"></label>
 <label>Как вы планируете пользоваться сервисом?
