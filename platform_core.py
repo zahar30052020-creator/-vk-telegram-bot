@@ -448,6 +448,30 @@ def candidate_applications(channel_user_id):
     return [dict(row) for row in rows]
 
 
+def withdraw_application(channel_user_id, application_id):
+    """Allow a candidate to withdraw only their own still-open application."""
+    user = get_or_create_user("telegram", channel_user_id, "candidate")
+    with connect() as conn:
+        row = conn.execute(
+            """SELECT a.status, v.title, eu.channel_user_id
+               FROM applications a
+               JOIN vacancies v ON v.id=a.vacancy_id
+               JOIN employer_profiles e ON e.id=v.employer_id
+               JOIN platform_users eu ON eu.id=e.user_id
+               WHERE a.id=? AND a.candidate_user_id=? AND eu.channel='telegram'""",
+            (application_id, user["id"]),
+        ).fetchone()
+        if not row:
+            raise ValueError("Отклик не найден в вашем кабинете.")
+        if row["status"] in ("rejected", "hired", "withdrawn"):
+            raise ValueError("Этот отклик уже завершён — отозвать его нельзя.")
+        conn.execute(
+            "UPDATE applications SET status='withdrawn' WHERE id=? AND candidate_user_id=?",
+            (application_id, user["id"]),
+        )
+        return {"channel_user_id": row["channel_user_id"], "title": row["title"]}
+
+
 def update_application_status(channel_user_id, application_id, status):
     allowed = {"viewed", "interview", "rejected", "hired"}
     if status not in allowed:
