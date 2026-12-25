@@ -1299,6 +1299,23 @@ def list_active_vacancies(city="", limit=10, query="", salary_from=None):
     return [dict(row) for row in rows]
 
 
+def list_active_vacancy_cities(limit=100):
+    """Return only cities with at least two currently published vacancies."""
+    limit = max(1, min(int(limit), 500))
+    with connect() as conn:
+        rows = conn.execute(
+            """SELECT city, COUNT(*) AS vacancy_count
+               FROM vacancies
+               WHERE status='active' AND TRIM(city) <> ''
+               GROUP BY city
+               HAVING COUNT(*) >= 2
+               ORDER BY vacancy_count DESC, city ASC
+               LIMIT ?""",
+            (limit,),
+        ).fetchall()
+    return [dict(row) for row in rows]
+
+
 @platform_bp.get("/health")
 def platform_health():
     try:
