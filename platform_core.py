@@ -714,7 +714,7 @@ def create_web_account(email, password, role, display_name="", city="", company_
     if role not in {"candidate", "employer"}:
         raise ValueError("Выберите тип аккаунта.")
     desired_position = (desired_position or "").strip()
-    if role == "candidate" and not is_valid_candidate_profession(desired_position):
+    if role == "candidate" and desired_position and not is_valid_candidate_profession(desired_position):
         raise ValueError("Выберите профессию из предложенного списка.")
     user = get_or_create_user("web", email, role)
     with connect() as conn:
