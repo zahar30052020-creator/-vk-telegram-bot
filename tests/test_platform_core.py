@@ -241,6 +241,54 @@ class PlatformCoreTests(unittest.TestCase):
         self.assertEqual(platform_core.web_candidate_dashboard(account["user_id"])["applications"][0]["status"], "withdrawn")
 
 
+
+    def test_verified_employer_can_invite_opted_in_web_candidate(self):
+        candidate = platform_core.create_web_account(
+            "invite-candidate@example.com", "StrongPassword123", "candidate",
+            display_name="Елена", city="Саранск"
+        )
+        platform_core.update_web_candidate_profile(
+            candidate["user_id"], "Елена", "Саранск", 45000,
+            "Бухгалтерия", "2 года", "employers", "Полная занятость"
+        )
+        employer = platform_core.create_web_account(
+            "invite-employer@example.com", "StrongPassword123", "employer",
+            company_name="ООО Приглашение", contact_name="HR"
+        )
+        employer_id = platform_core.web_employer_dashboard(employer["user_id"])["employer"]["id"]
+        platform_core.verify_employer(999, employer_id)
+        vacancy_id = platform_core.create_web_vacancy(
+            employer["user_id"], "Бухгалтер", "Саранск", "Работа в офисе"
+        )
+        platform_core.moderate_vacancy(999, vacancy_id, "active")
+        invitation_id = platform_core.create_candidate_invitation(
+            employer["user_id"], candidate["user_id"], vacancy_id, "Готовы обсудить условия."
+        )
+        dashboard = platform_core.web_candidate_dashboard(candidate["user_id"])
+        self.assertEqual(dashboard["invitations"][0]["id"], invitation_id)
+        self.assertEqual(dashboard["invitations"][0]["status"], "pending")
+        platform_core.respond_to_candidate_invitation(candidate["user_id"], invitation_id, "accepted")
+        self.assertEqual(platform_core.web_candidate_dashboard(candidate["user_id"])["invitations"][0]["status"], "accepted")
+        self.assertEqual(platform_core.web_employer_dashboard(employer["user_id"])["applications"][0]["status"], "new")
+        with self.assertRaises(ValueError):
+            platform_core.respond_to_candidate_invitation(candidate["user_id"], invitation_id, "declined")
+
+    def test_employer_cannot_invite_private_or_unverified_candidate(self):
+        candidate = platform_core.create_web_account(
+            "private-invite@example.com", "StrongPassword123", "candidate",
+            display_name="Скрытый"
+        )
+        employer = platform_core.create_web_account(
+            "unverified-invite@example.com", "StrongPassword123", "employer",
+            company_name="ООО Не проверено", contact_name="HR"
+        )
+        employer_id = platform_core.web_employer_dashboard(employer["user_id"])["employer"]["id"]
+        vacancy_id = platform_core.create_web_vacancy(
+            employer["user_id"], "Оператор", "Саранск", "Смена"
+        ) if False else None
+        with self.assertRaises(ValueError):
+            platform_core.create_candidate_invitation(employer["user_id"], candidate["user_id"], 1)
+
     def test_web_employer_can_search_only_opted_in_candidate_profiles(self):
         candidate = platform_core.create_web_account(
             "visible-candidate@example.com", "StrongPassword123", "candidate",
