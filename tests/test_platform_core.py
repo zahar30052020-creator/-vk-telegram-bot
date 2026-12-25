@@ -131,6 +131,66 @@ class PlatformCoreTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertIn("Работа рядом".encode("utf-8"), response.data)
 
+    def test_employer_review_is_anonymous_moderated_and_owner_can_reply(self):
+        candidate = platform_core.create_web_account(
+            "reviewer@example.com", "strong-password-123", "candidate",
+            display_name="Анна", city="Саранск", desired_position="Администратор",
+        )
+        employer = platform_core.create_web_account(
+            "company@example.com", "strong-password-456", "employer",
+            company_name="ООО Проверенная компания", contact_name="Ирина",
+        )
+        with platform_core.connect() as conn:
+            employer_id = conn.execute(
+                "SELECT id FROM employer_profiles WHERE user_id=?", (employer["user_id"],)
+            ).fetchone()["id"]
+        platform_core.verify_employer("review-test-admin", employer_id)
+        review_id = platform_core.create_employer_review(
+            candidate["user_id"], employer_id, "work", "Администратор",
+            "1–2 года", 4, "Хороший коллектив и понятные задачи.",
+            "Иногда высокая нагрузка.", "В целом условия были прозрачными, а обязанности соответствовали договорённостям.",
+            True,
+        )
+        self.assertEqual(len(platform_core.list_pending_employer_reviews()), 1)
+        platform_core.moderate_employer_review("review-test-admin", review_id, "approved")
+        page = platform_core.get_public_employer_page(employer_id)
+        self.assertEqual(page["review_count"], 1)
+        self.assertEqual(page["average_rating"], 4.0)
+        self.assertNotIn("reviewer_user_id", page["reviews"][0])
+        platform_core.respond_to_employer_review(
+            employer["user_id"], review_id, "Спасибо за подробную обратную связь. Мы учтём замечания."
+        )
+        page = platform_core.get_public_employer_page(employer_id)
+        self.assertIn("Спасибо", page["reviews"][0]["employer_response"])
+        with self.assertRaises(ValueError):
+            platform_core.create_employer_review(
+                candidate["user_id"], employer_id, "work", "Администратор",
+                "1–2 года", 4, "Хороший коллектив и понятные задачи.",
+                "Иногда высокая нагрузка.", "В целом условия были прозрачными, а обязанности соответствовали договорённостям.",
+                True,
+            )
+
+    def test_interview_review_requires_platform_application(self):
+        candidate = platform_core.create_web_account(
+            "interviewee@example.com", "strong-password-123", "candidate",
+            display_name="Павел", city="Пенза", desired_position="Водитель",
+        )
+        employer = platform_core.create_web_account(
+            "interviewer@example.com", "strong-password-456", "employer",
+            company_name="ООО Интервью", contact_name="Олег",
+        )
+        with platform_core.connect() as conn:
+            employer_id = conn.execute(
+                "SELECT id FROM employer_profiles WHERE user_id=?", (employer["user_id"],)
+            ).fetchone()["id"]
+        platform_core.verify_employer("review-test-admin", employer_id)
+        with self.assertRaises(ValueError):
+            platform_core.create_employer_review(
+                candidate["user_id"], employer_id, "interview", "Водитель", "",
+                3, "Собеседование прошло спокойно.", "", "Вопросы были по существу, но обратной связи пришлось ждать.",
+                False,
+            )
+
     def test_registration_renders_searchable_profession_picker_and_api(self):
         import main
         client = main.app.test_client()
