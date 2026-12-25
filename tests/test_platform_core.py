@@ -81,6 +81,22 @@ class PlatformCoreTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             platform_core.update_application_status(999, application_id, "hired")
 
+
+    def test_candidate_can_delete_profile_and_applications(self):
+        platform_core.save_candidate(501, "Пётр", "Пенза", 45000, "сборка", "без опыта")
+        platform_core.save_employer(502, "Завод", "Ольга")
+        vacancy_id = platform_core.create_vacancy(502, "Сборщик", "Пенза", "Цех")
+        employer_id = platform_core.save_employer(502, "Завод", "Ольга")
+        platform_core.verify_employer(901, employer_id)
+        platform_core.moderate_vacancy(901, vacancy_id, "active")
+        platform_core.apply_to_vacancy(501, vacancy_id)
+        platform_core.delete_candidate_profile(501)
+        self.assertEqual(platform_core.candidate_applications(501), [])
+        with platform_core.connect() as conn:
+            self.assertIsNone(conn.execute(
+                "SELECT 1 FROM candidate_profiles cp JOIN platform_users u ON u.id=cp.user_id WHERE u.channel_user_id='501'"
+            ).fetchone())
+
     def test_limit_is_bounded(self):
         self.assertEqual(platform_core.list_active_vacancies(limit=500), [])
 
