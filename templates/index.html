@@ -1,8 +1,14 @@
 <!doctype html>
 <html lang="ru"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#D92D20"><link rel="manifest" href="/static/manifest.webmanifest"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="default"><link rel="icon" href="/static/icon.svg" type="image/svg+xml">
-<meta name="description" content="Работа рядом — понятный поиск вакансий по должности, городу и зарплате.">
-<title>Работа рядом — найти работу без лишнего</title>
+<meta name="description" content="{% if city %}Вакансии и работа в {{ city }}: свежие предложения, зарплаты и условия. Найдите подходящую работу на платформе «Работа рядом».{% else %}Ищите работу и вакансии по профессии, городу и зарплате. Проверенные работодатели, актуальные предложения и удобный отклик на платформе «Работа рядом».{% endif %}">
+<link rel="canonical" href="https://vk-telegram-bot-r7cg.onrender.com/">
+<meta name="robots" content="{% if query or city or salary_from is not none %}noindex,follow{% else %}index,follow{% endif %}">
+<meta property="og:type" content="website"><meta property="og:site_name" content="Работа рядом">
+<meta property="og:title" content="Работа рядом — поиск работы и сотрудников">
+<meta property="og:description" content="Вакансии по профессии, городу и зарплате. Поиск работы и сотрудников без лишних шагов.">
+<meta property="og:url" content="https://vk-telegram-bot-r7cg.onrender.com/">
+<title>{% if city %}Работа в {{ city }} — вакансии и поиск работы | Работа рядом{% else %}Работа рядом — поиск работы и сотрудников{% endif %}</title>
 <style>
 :root{font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:#14213d;background:#f6f8fc;--muted:#66758b;--line:#e4e9f2;--accent:#D92D20;--ink:#14213d;--surface:#fff;--soft:#FCE8E6}
 *{box-sizing:border-box}html{scroll-behavior:smooth}body{margin:0;min-width:320px;background:#f7f8fc}a{color:inherit;text-decoration:none}.shell{max-width:1180px;margin:auto;padding:0 24px}
