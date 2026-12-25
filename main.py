@@ -773,7 +773,7 @@ def home():
     )
     return render_template(
         "index.html", vacancies=vacancies, city=city,
-        query=query, salary_from=salary_from
+        query=query, salary_from=salary_from, account=current_web_account()
     )
 
 
