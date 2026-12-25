@@ -326,6 +326,39 @@ class PlatformCoreTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             platform_core.confirm_vacancy_freshness(outsider["user_id"], vacancy_id)
 
+    def test_notifications_for_new_applications_status_and_messages(self):
+        candidate = platform_core.create_web_account(
+            "notice-candidate@example.com", "StrongPassword123", "candidate",
+            display_name="Кандидат"
+        )
+        employer = platform_core.create_web_account(
+            "notice-employer@example.com", "StrongPassword123", "employer",
+            company_name="Компания", contact_name="HR"
+        )
+        employer_id = platform_core.web_employer_dashboard(employer["user_id"])["employer"]["id"]
+        platform_core.verify_employer(999, employer_id)
+        vacancy_id = platform_core.create_web_vacancy(
+            employer["user_id"], "Продавец", "Саранск", "Работа в магазине"
+        )
+        platform_core.moderate_vacancy(999, vacancy_id, "active")
+        application_id = platform_core.apply_web_user(candidate["user_id"], vacancy_id)
+        employer_notifications = platform_core.get_user_notifications(employer["user_id"])
+        self.assertEqual(employer_notifications["unread_count"], 1)
+        self.assertEqual(employer_notifications["items"][0]["notification_type"], "application")
+        platform_core.web_update_application_status(
+            employer["user_id"], application_id, "interview"
+        )
+        candidate_notifications = platform_core.get_user_notifications(candidate["user_id"])
+        self.assertEqual(candidate_notifications["unread_count"], 1)
+        self.assertEqual(candidate_notifications["items"][0]["notification_type"], "application_status")
+        platform_core.send_application_message(candidate["user_id"], application_id, "Здравствуйте!")
+        employer_notifications = platform_core.get_user_notifications(employer["user_id"])
+        self.assertEqual(employer_notifications["unread_count"], 2)
+        self.assertEqual(employer_notifications["items"][0]["notification_type"], "message")
+        marked = platform_core.get_user_notifications(employer["user_id"], mark_read=True)
+        self.assertEqual(marked["unread_count"], 2)
+        self.assertEqual(platform_core.get_user_notifications(employer["user_id"])["unread_count"], 0)
+
     def test_limit_is_bounded(self):
         self.assertEqual(platform_core.list_active_vacancies(limit=500), [])
 
