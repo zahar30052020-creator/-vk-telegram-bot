@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Демо-каталог электриков — Работа рядом</title>
+<meta name="robots" content="noindex,nofollow">
+<link rel="stylesheet" href="/static/portal.css">
+<style>
+.demo-wrap{max-width:1160px;margin:28px auto;padding:0 18px;color:#242832}
+.demo-alert{background:#fff4e5;border:1px solid #f1d4a9;border-radius:12px;padding:13px 16px;margin:16px 0;color:#754b16;font-size:14px}
+.demo-tabs{display:flex;gap:8px;flex-wrap:wrap;margin:20px 0}
+.demo-tabs a{padding:10px 15px;border:1px solid #dfe2e7;border-radius:9px;text-decoration:none;color:#343a46;font-weight:650}
+.demo-tabs a.active{background:#d92736;color:#fff;border-color:#d92736}
+.demo-filters{display:grid;grid-template-columns:repeat(4,minmax(130px,1fr));gap:12px;background:#f7f8fa;border:1px solid #e6e8ec;border-radius:14px;padding:16px;margin:18px 0}
+.demo-filters label{display:block;font-size:12px;color:#646b77}
+.demo-filters input,.demo-filters select{display:block;width:100%;margin-top:6px;min-height:40px;padding:8px 10px;border:1px solid #d8dce2;border-radius:8px;background:#fff;color:#20242c}
+.demo-filters button{align-self:end;min-height:40px;border:0;border-radius:8px;background:#d92736;color:#fff;font-weight:700;padding:8px 16px;cursor:pointer}
+.demo-count{color:#68707c;font-size:14px;margin:14px 0}
+.demo-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:13px}
+.demo-card{border:1px solid #e2e5e9;border-radius:13px;padding:17px;background:#fff}
+.demo-card h2{font-size:18px;margin:8px 0}
+.demo-card p{margin:8px 0;color:#515865;font-size:14px;line-height:1.45}
+.demo-tag{display:inline-block;background:#fff0f1;color:#b51f2b;border-radius:5px;padding:4px 7px;font-size:10px;font-weight:800;letter-spacing:.04em}
+.demo-salary{font-size:18px;font-weight:750;color:#20242c;margin:10px 0}
+.demo-meta{display:flex;gap:7px;flex-wrap:wrap;color:#747b86;font-size:12px}
+.demo-empty{padding:28px;border:1px dashed #cfd4db;border-radius:12px;text-align:center;color:#666}
+.demo-footer{margin:28px 0;color:#747b86;font-size:13px}
+@media(max-width:760px){.demo-filters{grid-template-columns:1fr 1fr}.demo-list{grid-template-columns:1fr}}
+@media(max-width:420px){.demo-filters{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<header><a href="/">Работа рядом</a><nav><a href="/">Реальный каталог</a><a href="/demo">Демо-режим</a><a href="/signin">Войти</a></nav></header>
+<main class="demo-wrap">
+<h1>Посмотри, как работает поиск</h1>
+<p>Тестовый каталог электриков: можно менять фильтры, сравнивать карточки и проверять, насколько удобно искать.</p>
+<div class="demo-alert"><b>Это демонстрационные данные.</b> Все 50 вакансий и 50 анкет вымышлены, не принадлежат реальным работодателям или соискателям. Они не участвуют в настоящих откликах, личных кабинетах, SEO-каталоге и модерации.</div>
+<div class="demo-tabs">
+<a href="/demo?kind=vacancies" class="{{ 'active' if kind == 'vacancies' else '' }}">50 вакансий</a>
+<a href="/demo?kind=resumes" class="{{ 'active' if kind == 'resumes' else '' }}">50 резюме</a>
+</div>
+<form class="demo-filters" method="get" action="/demo">
+<input type="hidden" name="kind" value="{{ kind }}">
+<label>Город<input name="city" value="{{ city }}" placeholder="Например, Саранск"></label>
+<label>{{ 'Профессия или слово' if kind == 'vacancies' else 'Навыки или должность' }}<input name="q" value="{{ query }}" placeholder="{{ 'Электрик, монтаж, ЖКХ' if kind == 'vacancies' else 'Монтаж, обслуживание, электрик' }}"></label>
+<label>{{ 'Зарплата от, ₽' if kind == 'vacancies' else 'Желаемая зарплата до, ₽' }}<input type="number" min="0" name="{{ 'salary_from' if kind == 'vacancies' else 'salary_to' }}" value="{{ salary }}" placeholder="Например, 70000"></label>
+<label>{{ 'График' if kind == 'vacancies' else 'Занятость' }}<select name="schedule"><option value="">Любой</option>{% for s in ['5/2','2/2','Суточные','Вахта','Полная','Сменный'] %}<option value="{{ s }}" {% if schedule == s %}selected{% endif %}>{{ s }}</option>{% endfor %}</select></label>
+{% if kind == 'resumes' %}<label>Опыт не менее, лет<input type="number" min="0" max="60" name="experience_from" value="{{ experience }}" placeholder="Например, 3"></label>{% endif %}
+<button type="submit">Найти</button>
+</form>
+<div class="demo-count">Найдено: <b>{{ result_count }}</b> из {{ total }} демонстрационных {{ 'вакансий' if kind == 'vacancies' else 'резюме' }}.</div>
+{% if items %}
+<div class="demo-list">
+{% for item in items %}
+<article class="demo-card">
+<span class="demo-tag">ДЕМО · НЕ РЕАЛЬНОЕ ОБЪЯВЛЕНИЕ</span>
+{% if kind == 'vacancies' %}
+<h2>{{ item.title }}</h2>
+<div class="demo-meta"><span>{{ item.city }}</span><span>·</span><span>{{ item.company }}</span></div>
+<div class="demo-salary">{{ "{:,.0f}".format(item.salary_min).replace(",", " ") }}–{{ "{:,.0f}".format(item.salary_max).replace(",", " ") }} ₽</div>
+<p>{{ item.description }}</p><p><b>Требования:</b> {{ item.requirements }}</p>
+<div class="demo-meta"><span>{{ item.schedule }}</span><span>·</span><span>{{ item.employment }}</span><span>·</span><span>{{ item.experience }}</span></div>
+{% else %}
+<h2>{{ item.name }}</h2>
+<div class="demo-meta"><span>{{ item.title }}</span><span>·</span><span>{{ item.city }}</span></div>
+<div class="demo-salary">Ожидания: от {{ "{:,.0f}".format(item.salary).replace(",", " ") }} ₽</div>
+<p><b>Опыт:</b> {{ item.experience_years }} лет — {{ item.experience }}</p>
+<p><b>Навыки:</b> {{ item.skills }}</p>
+<div class="demo-meta"><span>{{ item.employment }}</span><span>·</span><span>{{ item.availability }}</span></div>
+{% endif %}
+</article>
+{% endfor %}
+</div>
+{% else %}
+<div class="demo-empty">По этим условиям ничего не найдено. Измени город, зарплату или ключевые слова.</div>
+{% endif %}
+<div class="demo-footer">Демо-режим доступен только для просмотра и проверки поиска. Настоящие вакансии находятся в <a href="/">основном каталоге</a>.</div>
+</main>
+</body></html>
