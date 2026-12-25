@@ -30,7 +30,8 @@ from platform_core import (platform_bp, init_platform_db, list_active_vacancies,
     set_candidate_visibility, search_visible_candidates,
     employer_review_queue, reject_employer,
     create_web_account, authenticate_web_account, web_account,
-    update_web_candidate_profile, apply_web_user, toggle_saved_vacancy,
+    CANDIDATE_PROFESSION_AREAS, update_web_candidate_profile, save_candidate_photo,
+    delete_candidate_photo, get_candidate_photo, apply_web_user, toggle_saved_vacancy,
     web_candidate_dashboard, create_web_vacancy, web_employer_dashboard,
     web_update_application_status, get_active_vacancy, withdraw_web_application,
     send_application_message, get_application_messages, web_update_vacancy_status,
@@ -1140,8 +1141,33 @@ def web_candidate_portal():
                     request.form.get("experience_text", ""),
                     request.form.get("visibility", "private"),
                     request.form.get("employment_type", ""),
+                    request.form.get("desired_position", ""),
+                    request.form.get("profession_area", ""),
+                    request.form.get("specialization", ""),
                 )
                 notice = "Анкета сохранена."
+            elif action == "photo":
+                upload = request.files.get("photo")
+                if not upload or not upload.filename:
+                    raise ValueError("Выберите фотографию.")
+                raw_photo = upload.read(2 * 1024 * 1024 + 1)
+                if len(raw_photo) > 2 * 1024 * 1024:
+                    raise ValueError("Фотография должна быть не больше 2 МБ.")
+                if raw_photo.startswith(bytes([255, 216, 255])):
+                    photo_mime = "image/jpeg"
+                elif raw_photo.startswith(bytes([137]) + b"PNG\r\n\x1a\n"):
+                    photo_mime = "image/png"
+                elif raw_photo[:4] == b"RIFF" and raw_photo[8:12] == b"WEBP":
+                    photo_mime = "image/webp"
+                else:
+                    raise ValueError("Файл не распознан как JPG, PNG или WebP.")
+                if upload.mimetype and upload.mimetype not in {photo_mime, "application/octet-stream"}:
+                    raise ValueError("Тип файла не совпадает с содержимым изображения.")
+                save_candidate_photo(account["user_id"], photo_mime, base64.b64encode(raw_photo).decode("ascii"))
+                notice = "Фотография обновлена."
+            elif action == "delete_photo":
+                delete_candidate_photo(account["user_id"])
+                notice = "Фотография удалена."
             elif action == "favorite":
                 saved = toggle_saved_vacancy(account["user_id"], int(request.form.get("vacancy_id", "0")))
                 notice = "Вакансия добавлена в избранное." if saved else "Вакансия удалена из избранного."
@@ -1160,6 +1186,8 @@ def web_candidate_portal():
     profile = data.get("profile") or {}
     completion_fields = [
         ("Имя", profile.get("display_name")),
+        ("Желаемая должность", profile.get("desired_position")),
+        ("Профессиональная область", profile.get("profession_area")),
         ("Город", profile.get("city")),
         ("Желаемая зарплата", profile.get("desired_salary_min")),
         ("Занятость и график", profile.get("employment_type")),
@@ -1173,7 +1201,26 @@ def web_candidate_portal():
         "candidate.html", account=account, data=data, error=error,
         notice=notice, csrf_token=csrf_token(), status_text=status_text,
         profile_progress=profile_progress, profile_completed=completed_count,
-        profile_total=len(completion_fields), profile_missing=profile_missing
+        profile_total=len(completion_fields), profile_missing=profile_missing,
+        profession_areas=CANDIDATE_PROFESSION_AREAS
+    )
+
+
+@app.route("/candidate/photo/<int:candidate_user_id>")
+def candidate_photo(candidate_user_id):
+    account = current_web_account()
+    if not account:
+        return "not found", 404
+    photo = get_candidate_photo(candidate_user_id, account["user_id"])
+    if not photo:
+        return "not found", 404
+    try:
+        raw = base64.b64decode(photo["encoded_data"], validate=True)
+    except (ValueError, TypeError):
+        return "not found", 404
+    return Response(
+        raw, mimetype=photo["mime_type"],
+        headers={"Cache-Control": "private, max-age=300", "Content-Disposition": "inline"}
     )
 
 
@@ -1409,12 +1456,14 @@ def web_employer_portal():
     candidate_city = request.args.get("candidate_city", "").strip()[:100]
     candidate_query = request.args.get("candidate_q", "").strip()[:100]
     candidate_employment = request.args.get("candidate_employment", "").strip()[:120]
+    candidate_profession_area = request.args.get("candidate_profession_area", "").strip()[:120]
     candidates = []
     candidate_search_error = ""
     if data["employer"] and data["employer"]["verification_status"] == "verified":
         try:
             candidates = search_web_visible_candidates(
-                account["user_id"], candidate_city, candidate_query, candidate_employment
+                account["user_id"], candidate_city, candidate_query, candidate_employment,
+                candidate_profession_area
             )
         except ValueError as exc:
             candidate_search_error = str(exc)
@@ -1423,6 +1472,8 @@ def web_employer_portal():
         notice=notice, csrf_token=csrf_token(), status_text=status_text,
         candidates=candidates, candidate_city=candidate_city,
         candidate_query=candidate_query, candidate_employment=candidate_employment,
+        candidate_profession_area=candidate_profession_area,
+        profession_areas=CANDIDATE_PROFESSION_AREAS,
         candidate_search_error=candidate_search_error,
         application_status_filter=application_status_filter,
         application_vacancy_filter=raw_vacancy_filter
