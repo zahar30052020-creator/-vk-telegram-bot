@@ -149,6 +149,22 @@ def init_platform_db():
             created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
             updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
         );
+        CREATE TABLE IF NOT EXISTS vacancy_freshness (
+            vacancy_id INTEGER PRIMARY KEY REFERENCES vacancies(id) ON DELETE CASCADE,
+            confirmed_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        );
+        CREATE TABLE IF NOT EXISTS vacancy_reports (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            vacancy_id INTEGER NOT NULL REFERENCES vacancies(id) ON DELETE CASCADE,
+            reporter_user_id INTEGER NOT NULL REFERENCES platform_users(id) ON DELETE CASCADE,
+            reason TEXT NOT NULL,
+            details TEXT NOT NULL DEFAULT '',
+            status TEXT NOT NULL DEFAULT 'pending'
+                CHECK(status IN ('pending','reviewed','dismissed','removed')),
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            UNIQUE(vacancy_id, reporter_user_id)
+        );
+        CREATE INDEX IF NOT EXISTS idx_vacancy_reports_status ON vacancy_reports(status, created_at);
         CREATE TABLE IF NOT EXISTS saved_vacancies (
             user_id INTEGER NOT NULL REFERENCES platform_users(id) ON DELETE CASCADE,
             vacancy_id INTEGER NOT NULL REFERENCES vacancies(id) ON DELETE CASCADE,
@@ -513,7 +529,12 @@ def create_web_vacancy(user_id, title, city, description, salary_min=None, salar
              description.strip()[:4000], salary_min, salary_max,
              (schedule or "").strip()[:120], (employment_type or "").strip()[:80]),
         )
-        return cur.fetchone()["id"]
+        vacancy_id = cur.fetchone()["id"]
+        conn.execute(
+            "INSERT INTO vacancy_freshness(vacancy_id, confirmed_at) VALUES (?, CURRENT_TIMESTAMP)",
+            (vacancy_id,),
+        )
+        return vacancy_id
 
 
 def web_employer_dashboard(user_id):
@@ -527,9 +548,12 @@ def web_employer_dashboard(user_id):
             return {"employer": None, "vacancies": [], "applications": []}
         vacancies = conn.execute(
             """SELECT v.id, v.title, v.city, v.status, v.salary_min, v.salary_max,
+                      COALESCE(f.confirmed_at, v.created_at) AS confirmed_at,
                       COUNT(a.id) AS application_count
                FROM vacancies v LEFT JOIN applications a ON a.vacancy_id=v.id
-               WHERE v.employer_id=? GROUP BY v.id ORDER BY v.created_at DESC LIMIT 50""",
+               LEFT JOIN vacancy_freshness f ON f.vacancy_id=v.id
+               WHERE v.employer_id=? GROUP BY v.id, f.confirmed_at
+               ORDER BY v.created_at DESC LIMIT 50""",
             (employer["id"],),
         ).fetchall()
         applications = conn.execute(
@@ -768,13 +792,101 @@ def reject_employer(admin_channel_user_id, employer_id):
         return str(row["channel_user_id"]) if row["channel"] == "telegram" else None
 
 
+def confirm_vacancy_freshness(user_id, vacancy_id):
+    with connect() as conn:
+        row = conn.execute(
+            """SELECT v.id FROM vacancies v
+               JOIN employer_profiles e ON e.id=v.employer_id
+               WHERE v.id=? AND e.user_id=? AND e.verification_status='verified'
+                 AND v.status='active'""",
+            (int(vacancy_id), int(user_id)),
+        ).fetchone()
+        if not row:
+            raise ValueError("Можно подтвердить только свою опубликованную вакансию.")
+        conn.execute(
+            """INSERT INTO vacancy_freshness(vacancy_id, confirmed_at)
+               VALUES (?, CURRENT_TIMESTAMP)
+               ON CONFLICT(vacancy_id) DO UPDATE SET confirmed_at=CURRENT_TIMESTAMP""",
+            (int(vacancy_id),),
+        )
+
+
+def report_vacancy(user_id, vacancy_id, reason, details=""):
+    allowed = {"fraud", "closed", "wrong_salary", "duplicate", "other"}
+    if reason not in allowed:
+        raise ValueError("Выберите причину жалобы.")
+    details = (details or "").strip()
+    if len(details) > 1000:
+        raise ValueError("Комментарий слишком длинный.")
+    with connect() as conn:
+        vacancy = conn.execute(
+            "SELECT id FROM vacancies WHERE id=? AND status='active'",
+            (int(vacancy_id),),
+        ).fetchone()
+        if not vacancy:
+            raise ValueError("Вакансия больше недоступна.")
+        try:
+            cur = conn.execute(
+                """INSERT INTO vacancy_reports(vacancy_id, reporter_user_id, reason, details)
+                   VALUES (?, ?, ?, ?) RETURNING id""",
+                (int(vacancy_id), int(user_id), reason, details),
+            )
+        except Exception as exc:
+            if "UNIQUE" in str(exc).upper():
+                raise ValueError("Вы уже отправляли жалобу на эту вакансию.") from exc
+            raise
+        return cur.fetchone()["id"]
+
+
+def list_vacancy_reports():
+    with connect() as conn:
+        rows = conn.execute(
+            """SELECT r.id, r.vacancy_id, r.reason, r.details, r.status, r.created_at,
+                      v.title, v.city, u.channel, u.channel_user_id
+               FROM vacancy_reports r JOIN vacancies v ON v.id=r.vacancy_id
+               JOIN platform_users u ON u.id=r.reporter_user_id
+               WHERE r.status='pending' ORDER BY r.created_at ASC LIMIT 100"""
+        ).fetchall()
+    return [dict(row) for row in rows]
+
+
+def resolve_vacancy_report(admin_channel_user_id, report_id, decision):
+    if decision not in {"reviewed", "dismissed", "removed"}:
+        raise ValueError("Недопустимое решение по жалобе.")
+    admin = get_or_create_user("telegram", admin_channel_user_id, "admin")
+    with connect() as conn:
+        conn.execute("UPDATE platform_users SET role='admin' WHERE id=?", (admin["id"],))
+        row = conn.execute(
+            "SELECT vacancy_id FROM vacancy_reports WHERE id=? AND status='pending'",
+            (int(report_id),),
+        ).fetchone()
+        if not row:
+            raise ValueError("Открытая жалоба не найдена.")
+        conn.execute(
+            "UPDATE vacancy_reports SET status=? WHERE id=?",
+            (decision, int(report_id)),
+        )
+        if decision == "removed":
+            conn.execute(
+                "UPDATE vacancies SET status='rejected', updated_at=CURRENT_TIMESTAMP WHERE id=?",
+                (row["vacancy_id"],),
+            )
+        conn.execute(
+            """INSERT INTO moderation_events(actor_user_id, entity_type, entity_id, action)
+               VALUES (?, 'vacancy_report', ?, ?)""",
+            (admin["id"], int(report_id), decision),
+        )
+
+
 def get_active_vacancy(vacancy_id):
     with connect() as conn:
         row = conn.execute(
             """SELECT v.id, v.title, v.city, v.description, v.salary_min, v.salary_max,
                       v.schedule, v.employment_type, v.created_at,
+                      COALESCE(f.confirmed_at, v.created_at) AS confirmed_at,
                       e.company_name, e.verification_status
                FROM vacancies v LEFT JOIN employer_profiles e ON e.id=v.employer_id
+               LEFT JOIN vacancy_freshness f ON f.vacancy_id=v.id
                WHERE v.id=? AND v.status='active'""",
             (int(vacancy_id),),
         ).fetchone()
@@ -798,8 +910,10 @@ def list_active_vacancies(city="", limit=10, query="", salary_from=None):
         params.append(max(0, int(salary_from)))
     sql = (
         "SELECT v.id, v.title, v.city, v.salary_min, v.salary_max, v.description, v.created_at, "
+        "COALESCE(f.confirmed_at, v.created_at) AS confirmed_at, "
         "e.company_name, e.verification_status "
         "FROM vacancies v LEFT JOIN employer_profiles e ON e.id=v.employer_id "
+        "LEFT JOIN vacancy_freshness f ON f.vacancy_id=v.id "
         "WHERE " + " AND ".join(conditions).replace("status='active'", "v.status='active'") +
         " ORDER BY v.created_at DESC LIMIT ?"
     )

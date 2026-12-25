@@ -30,7 +30,8 @@ from platform_core import (platform_bp, init_platform_db, list_active_vacancies,
     update_web_candidate_profile, apply_web_user, toggle_saved_vacancy,
     web_candidate_dashboard, create_web_vacancy, web_employer_dashboard,
     web_update_application_status, get_active_vacancy, withdraw_web_application,
-    send_application_message, get_application_messages, web_update_vacancy_status)
+    send_application_message, get_application_messages, web_update_vacancy_status,
+    confirm_vacancy_freshness, report_vacancy, list_vacancy_reports, resolve_vacancy_report)
 
 app = Flask(__name__)
 app.register_blueprint(platform_bp)
@@ -847,10 +848,10 @@ def web_register():
                 session["csrf_token"] = secrets.token_urlsafe(32)
                 if role == "employer":
                     message = (
-                        "НОВАЯ ЗАЯВКА РАБОТОДАТЕЛЯ С САЙТА\\n"
-                        f"Компания: {request.form.get('company_name', '')}\\n"
-                        f"Контакт: {request.form.get('contact_name', '')}\\n"
-                        f"Email: {request.form.get('email', '')}\\n"
+                        "НОВАЯ ЗАЯВКА РАБОТОДАТЕЛЯ С САЙТА\n"
+                        f"Компания: {request.form.get('company_name', '')}\n"
+                        f"Контакт: {request.form.get('contact_name', '')}\n"
+                        f"Email: {request.form.get('email', '')}\n"
                         "Проверка: администратор получит заявку в Telegram; очередь командой /employerqueue."
                     )
                     for admin_id in os.environ.get("ADMIN_TELEGRAM_IDS", "").split(","):
@@ -961,6 +962,25 @@ def vacancy_detail(vacancy_id):
     )
 
 
+@app.route("/vacancy/<int:vacancy_id>/report", methods=["POST"])
+def web_report_vacancy(vacancy_id):
+    account = current_web_account()
+    if not account:
+        return redirect("/signin?next=/vacancy/" + str(vacancy_id), code=303)
+    if not valid_csrf():
+        return "Форма устарела. Обновите страницу и попробуйте снова.", 400
+    try:
+        report_vacancy(
+            account["user_id"], vacancy_id, request.form.get("reason", ""),
+            request.form.get("details", "")
+        )
+        return render_template("notice.html", title="Жалоба отправлена",
+                               message="Спасибо. Мы проверим информацию о вакансии.")
+    except ValueError as exc:
+        return render_template("notice.html", title="Не удалось отправить жалобу",
+                               message=str(exc)), 400
+
+
 @app.route("/vacancy/<int:vacancy_id>/apply", methods=["POST"])
 def web_apply(vacancy_id):
     account = current_web_account()
@@ -1045,6 +1065,11 @@ def web_employer_portal():
                     "closed": "Вакансия закрыта.",
                     "pending": "Вакансия повторно отправлена на модерацию."
                 }.get(status, "Статус вакансии обновлён.")
+            elif action == "confirm_freshness":
+                confirm_vacancy_freshness(
+                    account["user_id"], int(request.form.get("vacancy_id", "0"))
+                )
+                notice = "Актуальность вакансии подтверждена. Спасибо!"
         except (ValueError, TypeError) as exc:
             error = str(exc) or "Проверьте введённые данные."
     data = web_employer_dashboard(account["user_id"])
@@ -1506,6 +1531,35 @@ def webhook():
             except (ValueError, IndexError) as error:
                 send(chat_id, str(error) or "Укажи ID вакансии.")
 
+    elif command.startswith("/reports"):
+        if not is_admin:
+            send(chat_id, "Команда доступна только администратору.")
+        else:
+            reports = list_vacancy_reports()
+            if not reports:
+                send(chat_id, "Открытых жалоб нет.")
+            else:
+                chunks = []
+                for item in reports:
+                    chunks.append(
+                        f"Жалоба #{item['id']} · вакансия #{item['vacancy_id']}\n"
+                        f"{item['title']} — {item['city']}\n"
+                        f"Причина: {item['reason']}\nКомментарий: {item['details'] or 'нет'}\n"
+                        f"/reportdone {item['id']} · /reportdismiss {item['id']} · /reportremove {item['id']}"
+                    )
+                send(chat_id, "\n\n".join(chunks)[:3900])
+    elif command.startswith("/reportdone") or command.startswith("/reportdismiss") or command.startswith("/reportremove"):
+        if not is_admin:
+            send(chat_id, "Команда доступна только администратору.")
+        else:
+            parts = command.split()
+            try:
+                decision = {"/reportdone": "reviewed", "/reportdismiss": "dismissed",
+                            "/reportremove": "removed"}[parts[0]]
+                resolve_vacancy_report(user_id, int(parts[1]), decision)
+                send(chat_id, "Жалоба обработана.")
+            except (ValueError, IndexError) as error:
+                send(chat_id, str(error) or "Укажи ID жалобы.")
     elif command.startswith("/start"):
         send(
             chat_id,
@@ -1518,7 +1572,7 @@ def webhook():
             "/findcandidates [город] — поиск анкет для подтверждённых работодателей\n"
             "/visibility private|employers — управление видимостью анкеты\n"
             "/myid — показать ваш Telegram ID\n"
-            "/employerqueue — очередь заявок работодателей (админ)\n"
+            "/employerqueue — очередь заявок работодателей (админ)\n/reports — очередь жалоб на вакансии (админ)\n"
             "/candidate — создать анкету соискателя\n"
             "/deletecandidate CONFIRM — удалить анкету и отклики\n"
             "/employer — регистрация работодателя\n"

@@ -292,6 +292,40 @@ class PlatformCoreTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             platform_core.web_update_vacancy_status(outsider["user_id"], vacancy_id, "close")
 
+    def test_vacancy_reporting_and_freshness_confirmation(self):
+        candidate = platform_core.create_web_account(
+            "reporter@example.com", "StrongPassword123", "candidate"
+        )
+        employer = platform_core.create_web_account(
+            "report-owner@example.com", "StrongPassword123", "employer",
+            company_name="Работодатель", contact_name="HR"
+        )
+        employer_id = platform_core.web_employer_dashboard(employer["user_id"])["employer"]["id"]
+        platform_core.verify_employer(999, employer_id)
+        vacancy_id = platform_core.create_web_vacancy(
+            employer["user_id"], "Оператор", "Саранск", "Работа в офисе"
+        )
+        platform_core.moderate_vacancy(999, vacancy_id, "active")
+        first = platform_core.get_active_vacancy(vacancy_id)
+        self.assertTrue(first["confirmed_at"])
+        platform_core.confirm_vacancy_freshness(employer["user_id"], vacancy_id)
+        self.assertTrue(platform_core.report_vacancy(
+            candidate["user_id"], vacancy_id, "wrong_salary", "Зарплата отличается"
+        ))
+        with self.assertRaises(ValueError):
+            platform_core.report_vacancy(candidate["user_id"], vacancy_id, "wrong_salary")
+        reports = platform_core.list_vacancy_reports()
+        self.assertEqual(len(reports), 1)
+        self.assertEqual(reports[0]["reason"], "wrong_salary")
+        platform_core.resolve_vacancy_report(999, reports[0]["id"], "dismissed")
+        self.assertEqual(platform_core.list_vacancy_reports(), [])
+        outsider = platform_core.create_web_account(
+            "report-outsider@example.com", "StrongPassword123", "employer",
+            company_name="Не владелец"
+        )
+        with self.assertRaises(ValueError):
+            platform_core.confirm_vacancy_freshness(outsider["user_id"], vacancy_id)
+
     def test_limit_is_bounded(self):
         self.assertEqual(platform_core.list_active_vacancies(limit=500), [])
 
