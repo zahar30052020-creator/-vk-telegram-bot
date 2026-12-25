@@ -182,6 +182,10 @@ class PlatformCoreTests(unittest.TestCase):
         labels = [button["text"] for row in rows for button in row]
         self.assertIn("🌐 Сайт", labels)
         self.assertEqual(main.MENU_COMMANDS["🌐 Сайт"], "/site")
+        self.assertEqual(main.MENU_COMMANDS["📨 Отклики"], "/myapplications")
+        self.assertEqual(main.MENU_COMMANDS["📥 Входящие"], "/applications")
+        self.assertEqual(main.MENU_COMMANDS["🤝 Подбор"], "/matches")
+        self.assertTrue(all(label in main.MENU_COMMANDS for label in labels))
 
     def test_web_candidate_account_authentication_and_private_profile(self):
         account = platform_core.create_web_account(
