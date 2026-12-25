@@ -19,7 +19,7 @@ from ai_assistant import ask_assistant, AssistantUnavailable
 from ai_web import ai_web_bp
 from ai_tools import ai_tools_bp
 
-from platform_core import (platform_bp, init_platform_db, list_active_vacancies,
+from platform_core import (platform_bp, init_platform_db, list_active_vacancies, list_active_vacancy_cities,
     save_candidate, save_employer, create_vacancy, apply_to_vacancy,
     moderate_vacancy, verify_employer, moderation_queue,
     employer_applications, candidate_applications, update_application_status, withdraw_application,
@@ -887,12 +887,39 @@ def sitemap_xml():
     urls = [base_url + "/"]
     for vacancy in list_active_vacancies(limit=50):
         urls.append(f"{base_url}/vacancy/{int(vacancy['id'])}")
+    for city_item in list_active_vacancy_cities(limit=100):
+        urls.append(f"{base_url}/rabota-v-gorode/{city_slug(city_item['city'])}")
     body = ['<?xml version="1.0" encoding="UTF-8"?>',
             '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">']
     for url in urls:
         body.append(f"<url><loc>{url}</loc></url>")
     body.append("</urlset>")
     return Response("\n".join(body), mimetype="application/xml")
+
+
+def city_slug(value):
+    translit = str.maketrans({
+        "а":"a","б":"b","в":"v","г":"g","д":"d","е":"e","ё":"e","ж":"zh","з":"z","и":"i","й":"y",
+        "к":"k","л":"l","м":"m","н":"n","о":"o","п":"p","р":"r","с":"s","т":"t","у":"u","ф":"f",
+        "х":"h","ц":"ts","ч":"ch","ш":"sh","щ":"shch","ъ":"","ы":"y","ь":"","э":"e","ю":"yu","я":"ya"
+    })
+    value = str(value or "").strip().lower().translate(translit)
+    return re.sub(r"[^a-z0-9]+", "-", value).strip("-")[:90]
+
+
+@app.route("/rabota-v-gorode/<slug>")
+def city_landing(slug):
+    cities = list_active_vacancy_cities(limit=100)
+    city = next((item["city"] for item in cities if city_slug(item["city"]) == slug), None)
+    if not city:
+        return render_template("not_found.html"), 404
+    vacancies = list_active_vacancies(city=city, limit=50)
+    if len(vacancies) < 2:
+        return render_template("not_found.html"), 404
+    return render_template(
+        "city_landing.html", city=city, vacancies=vacancies,
+        account=current_web_account(), csrf_token=csrf_token()
+    )
 
 
 @app.route("/")
