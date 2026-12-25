@@ -1130,7 +1130,7 @@ def webhook():
             send(chat_id, "У вас пока нет откликов. Найдите вакансию через /jobs.")
         else:
             for item in items:
-                send(chat_id, f"Отклик #{item['id']} · {item['title']}\n{item['city']}\nСтатус: {item['status']}")
+                send(chat_id, f"Отклик #{item['id']} · {item['title']}\n{item['city']}\nСтатус: {application_status_label(item['status'])}")
 
     elif command.startswith("/status"):
         parts = command.split()
