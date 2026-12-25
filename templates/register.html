@@ -1,1 +1,81 @@
-<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Регистрация</title><link rel="stylesheet" href="/static/portal.css"><main class="auth"><a href="/">← Работа рядом</a><section class="card"><h1>Создать аккаунт</h1>{% if error %}<p class="error">{{ error }}</p>{% endif %}<form method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><label aria-hidden="true" style="position:absolute;left:-10000px;width:1px;height:1px;overflow:hidden">Не заполняйте это поле<input name="website" type="text" tabindex="-1" autocomplete="off"></label><label>Тип аккаунта<select name="role"><option value="candidate">Ищу работу</option><option value="employer" {% if request.args.get('role')=='employer' %}selected{% endif %}>Нанимаю сотрудников</option></select></label><label>Email<input name="email" type="email" required maxlength="254"></label><label>Имя<input name="display_name" maxlength="120"></label><label>Город<input name="city" maxlength="120"></label><label>Компания (для работодателя)<input name="company_name" maxlength="180"></label><label>Контактное лицо<input name="contact_name" maxlength="120"></label><label>Пароль<input name="password" type="password" minlength="10" maxlength="128" required></label><label>Повтор пароля<input name="password_confirm" type="password" minlength="10" maxlength="128" required></label><button>Зарегистрироваться</button></form><p>Уже есть аккаунт? <a href="/signin">Войти</a></p><small>Анкета соискателя закрыта по умолчанию. Работодатели проходят проверку перед публикацией вакансий.</small></section></main><script src="/static/city-detect.js" defer></script></html>
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#123047">
+<title>Регистрация — Работа рядом</title>
+<link rel="stylesheet" href="/static/portal.css">
+</head>
+<body class="auth-page">
+<main class="auth registration-auth">
+<a class="auth-brand" href="/"><span class="auth-brand-mark">Р</span> Работа рядом</a>
+<section class="card registration-card">
+<div class="registration-kicker">БЫСТРЫЙ СТАРТ</div>
+<h1>Создайте аккаунт</h1>
+<p class="registration-intro">Найдите работу или подходящих сотрудников. Регистрация займёт пару минут.</p>
+{% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
+<form method="post" id="register-form" novalidate>
+<input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+<label aria-hidden="true" class="honeypot">Не заполняйте это поле<input name="website" type="text" tabindex="-1" autocomplete="off"></label>
+<label>Как вы планируете пользоваться сервисом?
+<select name="role" id="account-role">
+<option value="candidate" {% if not form_data or form_data.get('role','candidate')=='candidate' %}selected{% endif %}>Ищу работу</option>
+<option value="employer" {% if request.args.get('role')=='employer' or form_data.get('role')=='employer' %}selected{% endif %}>Ищу сотрудников</option>
+</select></label>
+<div id="candidate-registration-fields">
+<div class="form-section-title">Кем вы хотите работать?</div>
+<p class="muted">Начните вводить название профессии и выберите подходящий вариант из списка.</p>
+<div class="profession-picker" data-profession-picker>
+<label for="register-profession-input">Профессия или должность</label>
+<input id="register-profession-input" type="search" data-profession-input autocomplete="off" placeholder="Например, администратор, бухгалтер, водитель" aria-autocomplete="list" aria-expanded="false" aria-controls="register-profession-options">
+<input type="hidden" name="desired_position" data-profession-value value="{{ form_data.get('desired_position','') }}">
+<div class="profession-options" data-profession-options id="register-profession-options" role="listbox" hidden></div>
+<p class="field-hint" data-profession-hint aria-live="polite">Выберите профессию из подсказок. Можно искать по названию должности.</p>
+<div class="profession-vacancies" data-profession-vacancies hidden></div>
+</div>
+<div class="form-two-columns">
+<label>Ваше имя<input name="display_name" maxlength="120" autocomplete="name" value="{{ form_data.get('display_name','') }}" required></label>
+<label>Город<div class="city-input-wrap"><input name="city" maxlength="120" autocomplete="address-level2" value="{{ form_data.get('city','') }}" placeholder="Например, Саранск"></div></label>
+</div>
+</div>
+<div id="employer-registration-fields" hidden>
+<div class="form-section-title">Информация о компании</div>
+<label>Название компании<input name="company_name" maxlength="180" value="{{ form_data.get('company_name','') }}" autocomplete="organization"></label>
+<label>Контактное лицо<input name="contact_name" maxlength="120" value="{{ form_data.get('contact_name','') }}" autocomplete="name"></label>
+</div>
+<div class="form-section-title">Данные для входа</div>
+<label>Email<input name="email" type="email" required maxlength="254" autocomplete="email" value="{{ form_data.get('email','') }}" placeholder="name@example.com"></label>
+<div class="form-two-columns">
+<label>Пароль<input name="password" type="password" minlength="10" maxlength="128" required autocomplete="new-password"></label>
+<label>Повторите пароль<input name="password_confirm" type="password" minlength="10" maxlength="128" required autocomplete="new-password"></label>
+</div>
+<button class="registration-submit" type="submit">Создать аккаунт <span aria-hidden="true">→</span></button>
+</form>
+<p class="registration-login">Уже есть аккаунт? <a href="/signin">Войти</a></p>
+<div class="registration-footnote">Анкета соискателя изначально закрыта. Вы сами решаете, когда открыть её подтверждённым работодателям. Работодатели проходят проверку перед публикацией вакансий.</div>
+</section>
+</main>
+<script src="/static/city-detect.js" defer></script>
+<script src="/static/profession-picker.js" defer></script>
+<script>
+document.addEventListener("DOMContentLoaded", function () {
+  const role = document.getElementById("account-role");
+  const candidate = document.getElementById("candidate-registration-fields");
+  const employer = document.getElementById("employer-registration-fields");
+  const profession = document.querySelector("[data-profession-value]");
+  const name = document.querySelector('input[name="display_name"]');
+  const company = document.querySelector('input[name="company_name"]');
+  function updateRole() {
+    const isCandidate = role.value === "candidate";
+    candidate.hidden = !isCandidate;
+    employer.hidden = isCandidate;
+    if (profession) profession.required = isCandidate;
+    if (name) name.required = isCandidate;
+    if (company) company.required = !isCandidate;
+  }
+  role.addEventListener("change", updateRole);
+  updateRole();
+});
+</script>
+</body></html>
