@@ -390,12 +390,25 @@ def platform_health():
 
 @platform_bp.get("/vacancies")
 def public_vacancies():
-    city = request.args.get("city", "").strip()
+    city = request.args.get("city", "").strip()[:100]
+    query = request.args.get("q", "").strip()[:120]
+    raw_salary = request.args.get("salary_from", "").strip()
     try:
         limit = int(request.args.get("limit", "10"))
     except ValueError:
         return jsonify({"error": "limit_must_be_integer"}), 400
-    return jsonify({"items": list_active_vacancies(city, limit)})
+    salary_from = None
+    if raw_salary:
+        try:
+            salary_from = max(0, min(int(raw_salary), 100000000))
+        except ValueError:
+            return jsonify({"error": "salary_from_must_be_integer"}), 400
+    items = list_active_vacancies(
+        city=city, query=query, salary_from=salary_from, limit=limit
+    )
+    return jsonify({"items": items, "filters": {
+        "city": city, "q": query, "salary_from": salary_from
+    }})
 
 
 init_platform_db()
