@@ -318,9 +318,10 @@ class PlatformCoreTests(unittest.TestCase):
         )
         employer_id = platform_core.web_employer_dashboard(employer["user_id"])["employer"]["id"]
         platform_core.verify_employer(999, employer_id)
-        platform_core.create_web_vacancy(
+        vacancy_id = platform_core.create_web_vacancy(
             employer["user_id"], "Бухгалтер", "Саранск", "Работа в офисе"
         )
+        platform_core.moderate_vacancy(999, vacancy_id, "active")
         client = main.app.test_client()
         with client.session_transaction() as session:
             session["web_user_id"] = employer["user_id"]
