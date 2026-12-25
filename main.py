@@ -20,7 +20,7 @@ from ai_assistant import ask_assistant, AssistantUnavailable
 from ai_web import ai_web_bp
 from ai_tools import ai_tools_bp
 
-from platform_core import (platform_bp, init_platform_db, list_active_vacancies, list_active_vacancy_cities,
+from platform_core import (platform_bp, init_platform_db, list_active_vacancies, list_active_vacancy_cities, list_city_active_vacancies,
     save_candidate, save_employer, create_vacancy, apply_to_vacancy,
     moderate_vacancy, verify_employer, moderation_queue,
     employer_applications, candidate_applications, update_application_status, withdraw_application,
@@ -914,7 +914,7 @@ def city_landing(slug):
     city = next((item["city"] for item in cities if city_slug(item["city"]) == slug), None)
     if not city:
         return render_template("not_found.html"), 404
-    vacancies = list_active_vacancies(city=city, limit=50)
+    vacancies = list_city_active_vacancies(city, limit=50)
     if len(vacancies) < 2:
         return render_template("not_found.html"), 404
     return render_template(
@@ -939,7 +939,8 @@ def home():
     )
     return render_template(
         "index.html", vacancies=vacancies, city=city,
-        query=query, salary_from=salary_from, account=current_web_account(), csrf_token=csrf_token()
+        query=query, salary_from=salary_from, account=current_web_account(), csrf_token=csrf_token(),
+        city_landings=list_active_vacancy_cities(limit=12)
     )
 
 
