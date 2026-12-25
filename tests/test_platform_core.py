@@ -156,6 +156,23 @@ class PlatformCoreTests(unittest.TestCase):
             platform_core.withdraw_application(701, application_id)
 
 
+
+    def test_candidate_dashboard_shows_profile_completion_guidance(self):
+        import main
+        account = platform_core.create_web_account(
+            "completion@example.com", "StrongPassword123", "candidate",
+            display_name="Иван", city="Саранск"
+        )
+        client = main.app.test_client()
+        with client.session_transaction() as session:
+            session["web_user_id"] = account["user_id"]
+            session["web_role"] = "candidate"
+            session["csrf_token"] = "test-token"
+        response = client.get("/candidate")
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("Заполненность анкеты".encode("utf-8"), response.data)
+        self.assertIn("Занятость и график".encode("utf-8"), response.data)
+
     def test_web_candidate_account_authentication_and_private_profile(self):
         account = platform_core.create_web_account(
             "candidate@example.com", "StrongPassword123", "candidate",
