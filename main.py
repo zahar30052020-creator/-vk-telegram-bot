@@ -356,7 +356,8 @@ class SearchResultParser(HTMLParser):
 
 
 def extract_vk_urls(urls):
-    found = []    for href in urls:
+    found = []
+    for href in urls:
         parsed = urlparse(href)
         host = (parsed.netloc or "").lower()
         if host not in ("vk.com", "www.vk.com", "m.vk.com"):
