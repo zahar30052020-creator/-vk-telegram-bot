@@ -1256,6 +1256,31 @@ def web_candidate_dashboard(user_id):
             "invitations": [dict(row) for row in invitations]}
 
 
+
+# Military-recruitment terms are not accepted as ordinary job listings.
+# Such submissions are held out of automated publication and paid promotion.
+MILITARY_RECRUITMENT_TERMS = (
+    "сво", "пво", "военная служба", "служба по контракту",
+    "контрактная служба", "военнослужащ", "вооруженные силы",
+    "вооружённые силы", "министерство обороны", "минобороны",
+    "военкомат", "пункт отбора", "добровольческий батальон",
+    "доброволец", "штурмовик", "боевые действия", "зона боевых",
+    "участник сво", "контрактник", "военный контракт",
+)
+
+
+def is_restricted_military_recruitment(title, description):
+    text = " ".join((title or "", description or "")).casefold()
+    normalized = re.sub(r"ё", "е", text)
+    for term in MILITARY_RECRUITMENT_TERMS:
+        needle = term.casefold().replace("ё", "е")
+        if " " in needle:
+            if needle in normalized:
+                return True
+        elif re.search(r"(?<![а-яa-z0-9])" + re.escape(needle) + r"(?![а-яa-z0-9])", normalized):
+            return True
+    return False
+
 def create_web_vacancy(user_id, title, city, description, salary_min=None, salary_max=None, schedule="", employment_type=""):
     with connect() as conn:
         employer = conn.execute(
@@ -1270,6 +1295,8 @@ def create_web_vacancy(user_id, title, city, description, salary_min=None, salar
             raise ValueError("Публикация станет доступна после проверки компании. Черновик можно подготовить, но разместить его пока нельзя.")
         if not (title or "").strip() or not (city or "").strip() or not (description or "").strip():
             raise ValueError("Заполните должность, город и описание.")
+        if is_restricted_military_recruitment(title, description):
+            raise ValueError("Объявления о военной службе, СВО, ПВО, контрактном наборе и боевых должностях не принимаются в автоматическую публикацию или платное продвижение.")
         if salary_min is not None and salary_max is not None and int(salary_max) < int(salary_min):
             raise ValueError("Максимальная зарплата не может быть меньше минимальной.")
         cur = conn.execute(
@@ -1858,14 +1885,14 @@ def list_active_vacancies(city="", limit=10, query="", salary_from=None):
         conditions.append("LOWER(v.city) LIKE LOWER(?)")
         params.append(f"%{city[:100]}%")
     if query:
-        conditions.append("(LOWER(v.title) LIKE LOWER(?) OR LOWER(v.description) LIKE LOWER(?))")
+        conditions.append("(LOWER(v.title) LIKE LOWER(?) OR LOWER(v.description) LIKE LOWER(?) OR LOWER(v.schedule) LIKE LOWER(?) OR LOWER(v.employment_type) LIKE LOWER(?))")
         needle = f"%{query[:120]}%"
-        params.extend([needle, needle])
+        params.extend([needle, needle, needle, needle])
     if salary_from is not None:
         conditions.append("(v.salary_max IS NOT NULL AND v.salary_max >= ?)")
         params.append(max(0, int(salary_from)))
     sql = (
-        "SELECT v.id, v.title, v.city, v.salary_min, v.salary_max, v.description, v.created_at, "
+        "SELECT v.id, v.title, v.city, v.salary_min, v.salary_max, v.description, v.schedule, v.employment_type, v.created_at, "
         "COALESCE(f.confirmed_at, v.created_at) AS confirmed_at, "
         "e.company_name, e.verification_status "
         "FROM vacancies v LEFT JOIN employer_profiles e ON e.id=v.employer_id "
@@ -2444,6 +2471,8 @@ def update_web_vacancy_details(user_id, vacancy_id, title, city, description,
     description = (description or "").strip()
     if not title or not city or not description:
         raise ValueError("Заполните должность, город и описание.")
+    if is_restricted_military_recruitment(title, description):
+        raise ValueError("Объявления о военной службе, СВО, ПВО, контрактном наборе и боевых должностях не принимаются в автоматическую публикацию или платное продвижение.")
     if len(title) > 180 or len(city) > 120 or len(description) > 4000:
         raise ValueError("Проверьте длину полей вакансии.")
     for value in (salary_min, salary_max):

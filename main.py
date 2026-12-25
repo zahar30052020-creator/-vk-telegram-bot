@@ -1227,6 +1227,18 @@ def web_candidate_portal():
     )
 
 
+@app.route("/candidate/resume")
+def candidate_resume_print():
+    account = current_web_account()
+    if not account:
+        return redirect("/signin?next=/candidate/resume", code=303)
+    if account["role"] != "candidate":
+        return redirect("/employer", code=303)
+    data = web_candidate_dashboard(account["user_id"])
+    profile = data.get("profile") or {}
+    return render_template("resume_print.html", account=account, profile=profile)
+
+
 @app.route("/candidate/photo/<int:candidate_user_id>")
 def candidate_photo(candidate_user_id):
     account = current_web_account()
