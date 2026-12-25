@@ -14,7 +14,9 @@ from flask import Flask, request, redirect, session
 from html.parser import HTMLParser
 from urllib.parse import urlencode, urlparse, parse_qs, unquote
 
-from platform_core import (platform_bp, init_platform_db, list_active_vacancies,\n    save_candidate, save_employer, create_vacancy, apply_to_vacancy,\n    moderate_vacancy, verify_employer, moderation_queue)
+from platform_core import (platform_bp, init_platform_db, list_active_vacancies,
+    save_candidate, save_employer, create_vacancy, apply_to_vacancy,
+    moderate_vacancy, verify_employer, moderation_queue)
 
 app = Flask(__name__)
 app.register_blueprint(platform_bp)
