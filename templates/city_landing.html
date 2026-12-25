@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="description" content="Работа и свежие вакансии в {{ city|e }}: актуальные предложения работодателей, зарплаты и условия. Выберите подходящую вакансию и откликнитесь онлайн.">
+<link rel="canonical" href="https://vk-telegram-bot-r7cg.onrender.com/rabota-v-gorode/{{ slug }}">
+<meta name="robots" content="index,follow">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Работа в {{ city|e }} — свежие вакансии">
+<meta property="og:description" content="Актуальные вакансии в {{ city|e }} с условиями, зарплатой и возможностью откликнуться онлайн.">
+<title>Работа в {{ city|e }} — вакансии и поиск работы | Работа рядом</title>
+<link rel="stylesheet" href="/static/portal.css">
+<style>
+body{background:#f6f8fc;color:#14213d;font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;margin:0}
+header,main{max-width:1040px;margin:auto;padding:20px}
+header{display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #e4e9f2}
+header a{color:inherit;text-decoration:none;font-weight:700}
+main{padding-top:34px}.crumb{font-size:13px;color:#667085}.crumb a{color:#b42318}
+h1{font-size:clamp(30px,5vw,46px);line-height:1.1;margin:18px 0 12px}
+.lead{max-width:760px;color:#526078;line-height:1.65}
+.stats{display:flex;gap:12px;flex-wrap:wrap;margin:20px 0}
+.stat{background:#fff;border:1px solid #e4e9f2;border-radius:12px;padding:12px 15px;font-size:13px}
+.jobs{display:grid;gap:12px;margin:22px 0}
+.job{background:#fff;border:1px solid #e4e9f2;border-radius:15px;padding:18px}
+.job h2{font-size:19px;margin:0 0 8px}.job h2 a{color:#14213d;text-decoration:none}
+.meta{color:#667085;font-size:13px;display:flex;gap:12px;flex-wrap:wrap}
+.salary{font-weight:800;color:#b42318;margin-top:12px}
+.desc{font-size:13px;line-height:1.55;color:#526078;white-space:pre-line}
+.actions{margin:28px 0;background:#fff;border:1px solid #e4e9f2;border-radius:15px;padding:20px}
+.actions a{display:inline-block;background:#d92d20;color:#fff;text-decoration:none;border-radius:10px;padding:11px 15px;font-weight:700}
+footer{max-width:1040px;margin:auto;padding:20px;color:#667085;font-size:12px}
+</style>
+</head>
+<body>
+<header><a href="/">Работа рядом</a><nav><a href="/signin">Войти</a> · <a href="/register">Регистрация</a></nav></header>
+<main>
+<p class="crumb"><a href="/">Все вакансии</a> / Работа в {{ city|e }}</p>
+<h1>Работа в {{ city|e }}</h1>
+<p class="lead">Подборка опубликованных вакансий в {{ city|e }}. Здесь собраны предложения работодателей с описанием задач, условиями и зарплатой, если она указана. Открывайте карточки, сравнивайте предложения и откликайтесь на подходящие вакансии.</p>
+<div class="stats"><div class="stat"><strong>{{ vacancies|length }}</strong> актуальных вакансий в подборке</div><div class="stat">Публикуются только прошедшие модерацию объявления</div></div>
+<section class="jobs" aria-label="Вакансии в {{ city }}">
+{% for vacancy in vacancies %}
+<article class="job">
+<h2><a href="/vacancy/{{ vacancy.id }}">{{ vacancy.title|e }}</a></h2>
+<div class="meta"><span>{{ vacancy.company_name or "Работодатель" }}</span><span>{{ vacancy.city|e }}</span><span>Актуально: {{ (vacancy.confirmed_at or vacancy.created_at)[:10] }}</span></div>
+{% if vacancy.salary_min or vacancy.salary_max %}<div class="salary">{% if vacancy.salary_min %}от {{ "{:,}".format(vacancy.salary_min).replace(",", " ") }}{% endif %}{% if vacancy.salary_max %} – {{ "{:,}".format(vacancy.salary_max).replace(",", " ") }}{% endif %} ₽</div>{% else %}<div class="salary">Зарплата обсуждается</div>{% endif %}
+{% if vacancy.description %}<p class="desc">{{ vacancy.description|striptags|truncate(280) }}</p>{% endif %}
+</article>
+{% endfor %}
+</section>
+<section class="actions"><h2>Ищете работу в {{ city|e }}?</h2><p>Посмотрите все предложения, уточните профессию и зарплатные ожидания в общем каталоге.</p><a href="/?city={{ city|urlencode }}">Все вакансии в {{ city|e }}</a></section>
+</main>
+<footer>Информация обновляется по мере публикации и подтверждения вакансий. «Работа рядом» · <a href="/">Главная страница</a></footer>
+</body></html>

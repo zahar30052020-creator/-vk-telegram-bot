@@ -1299,6 +1299,40 @@ def list_active_vacancies(city="", limit=10, query="", salary_from=None):
     return [dict(row) for row in rows]
 
 
+def list_city_active_vacancies(city, limit=50):
+    """Fetch only active vacancies from one exact city for a city landing page."""
+    limit = max(1, min(int(limit), 50))
+    with connect() as conn:
+        rows = conn.execute(
+            """SELECT v.id, v.title, v.city, v.salary_min, v.salary_max, v.description, v.created_at,
+                      COALESCE(f.confirmed_at, v.created_at) AS confirmed_at,
+                      e.company_name, e.verification_status
+               FROM vacancies v LEFT JOIN employer_profiles e ON e.id=v.employer_id
+               LEFT JOIN vacancy_freshness f ON f.vacancy_id=v.id
+               WHERE v.status='active' AND LOWER(TRIM(v.city))=LOWER(TRIM(?))
+               ORDER BY v.created_at DESC LIMIT ?""",
+            (str(city or "")[:100], limit),
+        ).fetchall()
+    return [dict(row) for row in rows]
+
+
+def list_active_vacancy_cities(limit=100):
+    """Return only cities with at least two currently published vacancies."""
+    limit = max(1, min(int(limit), 500))
+    with connect() as conn:
+        rows = conn.execute(
+            """SELECT city, COUNT(*) AS vacancy_count
+               FROM vacancies
+               WHERE status='active' AND TRIM(city) <> ''
+               GROUP BY city
+               HAVING COUNT(*) >= 2
+               ORDER BY vacancy_count DESC, city ASC
+               LIMIT ?""",
+            (limit,),
+        ).fetchall()
+    return [dict(row) for row in rows]
+
+
 @platform_bp.get("/health")
 def platform_health():
     try:
