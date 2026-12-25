@@ -17,7 +17,8 @@ from urllib.parse import urlencode, urlparse, parse_qs, unquote
 from platform_core import (platform_bp, init_platform_db, list_active_vacancies,
     save_candidate, save_employer, create_vacancy, apply_to_vacancy,
     moderate_vacancy, verify_employer, moderation_queue,
-    employer_applications, candidate_applications, update_application_status,\n    application_employer_recipient)
+    employer_applications, candidate_applications, update_application_status,
+    application_employer_recipient)
 
 app = Flask(__name__)
 app.register_blueprint(platform_bp)
