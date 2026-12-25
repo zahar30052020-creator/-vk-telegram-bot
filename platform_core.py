@@ -228,6 +228,35 @@ CANDIDATE_PROFESSION_AREAS = (
 
 
 
+def candidate_profession_area(title):
+    """Map a selected job title to the site's broad professional area."""
+    value = (title or "").casefold()
+    rules = (
+        (("военнослуж", "силовых структур", "охранник", "контролёр", "безопасност"), "Безопасность"),
+        (("врач", "медицин", "фельдшер", "фармацевт", "провизор", "санитар", "лаборант", "массажист"), "Медицина, фармацевтика"),
+        (("учитель", "воспитатель", "преподаватель", "педагог", "методист", "репетитор"), "Наука, образование"),
+        (("водител", "курьер", "экспедитор", "логист", "диспетчер", "кладовщик", "комплектовщик"), "Транспорт, логистика, перевозки"),
+        (("электрик", "электромонтаж", "сварщик", "слесарь", "токарь", "фрезеровщик", "инженер", "прораб", "строител", "монтажник", "штукатур", "маляр", "плиточник", "сборщик", "упаковщик", "разнорабоч", "оператор производ"), "Рабочий персонал"),
+        (("продавец", "кассир", "товаровед", "мерчендайзер"), "Продуктовый ритейл"),
+        (("повар", "пекарь", "кондитер", "официант", "бариста", "ресторан", "гостиниц", "горничн"), "Туризм, гостиницы, рестораны"),
+        (("парикмахер", "маникюр", "косметолог", "тренер", "фитнес"), "Спортивные клубы, фитнес, салоны красоты"),
+        (("агроном", "ветеринар", "сельского хозяйств"), "Сельское хозяйство"),
+        (("hr-", "рекрутер", "персоналу"), "Управление персоналом, тренинги"),
+        (("бухгалтер", "экономист", "финансов", "кассир-бухгалтер"), "Финансы, бухгалтерия"),
+        (("юрист", "юрисконсульт"), "Юристы"),
+        (("закуп", "тендер"), "Закупки"),
+        (("программист", "разработчик", "тестировщик", "системный администратор", "it-", "аналитик данных", "технической поддержки"), "Информационные технологии"),
+        (("маркетолог", "smm", "контент", "копирайтер", "дизайнер"), "Маркетинг, реклама, PR"),
+        (("менеджер по продажам", "клиент", "продав"), "Продажи, обслуживание клиентов"),
+        (("администратор", "офис-менеджер", "секретарь", "помощник руководителя", "делопроизводитель", "оператор пк", "call-центра", "контактного центра", "службы поддержки"), "Административный персонал"),
+        (("автомобиль", "автомеханик", "автослесарь"), "Автомобильный бизнес"),
+    )
+    for keywords, area in rules:
+        if any(keyword in value for keyword in keywords):
+            return area
+    return "Другое"
+
+
 def _db_path():
     path = Path(os.environ.get("PLATFORM_DB_PATH", "./data/platform.db"))
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -677,11 +706,11 @@ def create_web_account(email, password, role, display_name="", city="", company_
                 (user["id"], (display_name or "")[:120], (city or "")[:120]),
             )
             conn.execute(
-                """INSERT INTO candidate_resume_details(user_id, desired_position, updated_at)
-                   VALUES (?, ?, CURRENT_TIMESTAMP)
+                """INSERT INTO candidate_resume_details(user_id, desired_position, profession_area, updated_at)
+                   VALUES (?, ?, ?, CURRENT_TIMESTAMP)
                    ON CONFLICT(user_id) DO UPDATE SET desired_position=excluded.desired_position,
-                     updated_at=CURRENT_TIMESTAMP""",
-                (user["id"], desired_position),
+                     profession_area=excluded.profession_area, updated_at=CURRENT_TIMESTAMP""",
+                (user["id"], desired_position, candidate_profession_area(desired_position)),
             )
         else:
             if not (company_name or "").strip():
@@ -771,7 +800,7 @@ def update_web_candidate_profile(user_id, display_name, city, salary_min, skills
             ).fetchone()
         if not existing or existing["desired_position"] != desired_position:
             raise ValueError("Выберите профессию из предложенного списка.")
-    profession_area = (profession_area or "").strip()
+    profession_area = (profession_area or "").strip() or candidate_profession_area(desired_position)
     specialization = (specialization or "").strip()[:250]
     if profession_area and profession_area not in CANDIDATE_PROFESSION_AREAS:
         raise ValueError("Выберите профессиональную область из списка.")
