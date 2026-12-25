@@ -31,7 +31,7 @@ from platform_core import (platform_bp, init_platform_db, list_active_vacancies,
     web_candidate_dashboard, create_web_vacancy, web_employer_dashboard,
     web_update_application_status, get_active_vacancy, withdraw_web_application,
     send_application_message, get_application_messages, web_update_vacancy_status,
-    confirm_vacancy_freshness, report_vacancy, list_vacancy_reports, resolve_vacancy_report, get_user_notifications)
+    confirm_vacancy_freshness, report_vacancy, list_vacancy_reports, resolve_vacancy_report, get_user_notifications, save_search, list_saved_searches, delete_saved_search)
 
 app = Flask(__name__)
 app.register_blueprint(platform_bp)
@@ -995,6 +995,36 @@ def web_apply(vacancy_id):
         return redirect("/candidate?applied=1", code=303)
     except ValueError as exc:
         return render_template("notice.html", title="Не удалось отправить отклик", message=str(exc)), 400
+
+
+@app.route("/saved-searches", methods=["GET", "POST"])
+def web_saved_searches():
+    account = current_web_account()
+    if not account:
+        return redirect("/signin", code=303)
+    if account["role"] != "candidate":
+        return redirect("/employer", code=303)
+    error = ""
+    if request.method == "POST":
+        if not valid_csrf():
+            return "Форма устарела. Обновите страницу и попробуйте снова.", 400
+        action = request.form.get("action", "save")
+        try:
+            if action == "delete":
+                delete_saved_search(account["user_id"], int(request.form.get("search_id", "0")))
+            else:
+                save_search(
+                    account["user_id"], request.form.get("q", ""),
+                    request.form.get("city", ""), request.form.get("salary_from", "")
+                )
+            return redirect("/saved-searches", code=303)
+        except ValueError as exc:
+            error = str(exc)
+    return render_template(
+        "saved_searches.html", account=account,
+        searches=list_saved_searches(account["user_id"]), error=error,
+        csrf_token=csrf_token()
+    )
 
 
 @app.route("/notifications")
