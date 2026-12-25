@@ -672,28 +672,28 @@ def export_vk_csv(chat_id):
 
 MAIN_MENU = {
     "keyboard": [
-        [{"text": "🔎 Найти работу"}, {"text": "👤 Создать анкету"}],
-        [{"text": "🏢 Регистрация работодателя"}, {"text": "➕ Разместить вакансию"}],
-        [{"text": "📨 Мои отклики"}, {"text": "📥 Отклики работодателя"}],
-        [{"text": "📊 Мой кабинет"}, {"text": "🔍 База кандидатов"}],
-        [{"text": "🤖 ИИ-помощник"}]
+        [{"text": "🔎 Работа"}, {"text": "👤 Анкета"}],
+        [{"text": "🏢 Компания"}, {"text": "➕ Вакансия"}],
+        [{"text": "📨 Мои отклики"}, {"text": "📥 Входящие"}],
+        [{"text": "📊 Кабинет"}, {"text": "🔍 Кандидаты"}],
+        [{"text": "🤖 Помощник"}]
     ],
     "resize_keyboard": True,
     "is_persistent": True,
-    "input_field_placeholder": "Работа рядом — выберите действие"
+    "input_field_placeholder": "Работа рядом · выберите раздел"
 }
 
 
 MENU_COMMANDS = {
-    "🔎 Найти работу": "/jobs",
-    "👤 Создать анкету": "/candidate",
-    "🏢 Регистрация работодателя": "/employer",
-    "➕ Разместить вакансию": "/newvacancy",
+    "🔎 Работа": "/jobs",
+    "👤 Анкета": "/candidate",
+    "🏢 Компания": "/employer",
+    "➕ Вакансия": "/newvacancy",
     "📨 Мои отклики": "/myapplications",
-    "📥 Отклики работодателя": "/applications",
-    "📊 Мой кабинет": "/cabinet",
-    "🔍 База кандидатов": "/findcandidates",
-    "🤖 ИИ-помощник": "/ai"
+    "📥 Входящие": "/applications",
+    "📊 Кабинет": "/cabinet",
+    "🔍 Кандидаты": "/findcandidates",
+    "🤖 Помощник": "/ai"
 }
 
 APPLICATION_STATUS_LABELS = {
