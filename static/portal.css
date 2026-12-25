@@ -46,5 +46,5 @@ button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible,
 .profession-vacancy-list a:hover{border-color:#0F766E;background:#F7FCFB}
 .profession-vacancy-list strong{font-size:12px}
 .profession-vacancy-list span{font-size:11px;color:#667085}
-.profile-progress .progress-heading strong,.profile-progress .progress-track span{color:#0F766E;background:#0F766E}
+.profile-progress .progress-heading strong{color:#0F766E;background:transparent}.profile-progress .progress-track span{background:#0F766E}
 @media(max-width:600px){.registration-auth{margin:14px auto 32px;padding:0 12px}.registration-card{padding:22px 18px}.registration-card .form-two-columns{grid-template-columns:1fr}.registration-card h1{font-size:26px}.profession-options{max-height:220px}}
