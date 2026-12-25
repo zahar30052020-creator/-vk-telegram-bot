@@ -10,11 +10,21 @@ import requests
 import threading
 import time
 
-from flask import Flask, request, redirect, session
+from flask import Flask, request, redirect, session, render_template
 from html.parser import HTMLParser
 from urllib.parse import urlencode, urlparse, parse_qs, unquote
 
+from ai_assistant import ask_assistant, AssistantUnavailable
+
+from platform_core import (platform_bp, init_platform_db, list_active_vacancies,
+    save_candidate, save_employer, create_vacancy, apply_to_vacancy,
+    moderate_vacancy, verify_employer, moderation_queue,
+    employer_applications, candidate_applications, update_application_status,
+    application_employer_recipient, delete_candidate_profile)
+
 app = Flask(__name__)
+app.register_blueprint(platform_bp)
+init_platform_db()
 app.secret_key = os.environ.get("APP_SECRET", secrets.token_hex(32))
 
 TOKEN = os.environ.get("BOT_TOKEN")
@@ -168,8 +178,7 @@ def vk_request(method, params):
         if code == 5:
             raise Exception(
                 "Токен VK недействителен или истёк. "
-                "Подключи VK заново командой /login."
-            )
+                "Подключи VK заново командой /login."            )
 
         if code in (6, 9, 29):
             raise Exception(
@@ -528,7 +537,6 @@ def search_worker(chat_id, terms):
             else:
                 send(chat_id, "По выполненным запросам сообщества не найдены.")
             return
-
         ids = list(all_groups.keys())
         details = get_group_details(ids)
 
@@ -645,15 +653,46 @@ def export_vk_csv(chat_id):
     if not response.ok:
         send(chat_id, "Не удалось отправить CSV. Попробуй ещё раз.")
 
-def send(chat_id, text):
+MAIN_MENU = {
+    "keyboard": [
+        [{"text": "🔎 Найти вакансии"}, {"text": "👤 Создать анкету"}],
+        [{"text": "🏢 Я работодатель"}, {"text": "➕ Разместить вакансию"}],
+        [{"text": "📨 Мои отклики"}, {"text": "📥 Отклики работодателя"}],
+        [{"text": "🤖 ИИ-помощник"}, {"text": "🔗 Подключить VK"}],
+        [{"text": "🔍 Поиск VK-групп"}, {"text": "📊 База VK"}]
+    ],
+    "resize_keyboard": True,
+    "is_persistent": True,
+    "input_field_placeholder": "Выберите действие"
+}
+
+
+MENU_COMMANDS = {
+    "🔎 Найти вакансии": "/jobs",
+    "👤 Создать анкету": "/candidate",
+    "🏢 Я работодатель": "/employer",
+    "➕ Разместить вакансию": "/newvacancy",
+    "📨 Мои отклики": "/myapplications",
+    "📥 Отклики работодателя": "/applications",
+    "🤖 ИИ-помощник": "/ai",
+    "🔗 Подключить VK": "/login",
+    "🔍 Поиск VK-групп": "/search",
+    "📊 База VK": "/database"
+}
+
+
+def send(chat_id, text, reply_markup=None):
     try:
+        payload = {
+            "chat_id": chat_id,
+            "text": text,
+            "disable_web_page_preview": True
+        }
+        if reply_markup is not None:
+            payload["reply_markup"] = reply_markup
         requests.post(
             f"{API}/sendMessage",
-            json={
-                "chat_id": chat_id,
-                "text": text,
-                "disable_web_page_preview": True
-            },
+            json=payload,
             timeout=20
         )
     except Exception:
@@ -662,7 +701,9 @@ def send(chat_id, text):
 
 @app.route("/")
 def home():
-    return "VK Telegram Bot is running"
+    city = request.args.get("city", "").strip()[:100]
+    vacancies = list_active_vacancies(city=city, limit=30)
+    return render_template("index.html", vacancies=vacancies, city=city)
 
 
 @app.route("/login")
@@ -706,8 +747,7 @@ def callback():
         "code": code,
         "code_verifier": session["verifier"],
         "redirect_uri": VK_REDIRECT_URI,
-        "client_id": VK_CLIENT_ID,
-        "device_id": device_id,
+        "client_id": VK_CLIENT_ID,        "device_id": device_id,
         "state": state
     }
 
@@ -739,11 +779,21 @@ def callback():
 
 @app.route("/webhook", methods=["POST"])
 def webhook():
+    webhook_secret = os.environ.get("TELEGRAM_WEBHOOK_SECRET", "")
+    if webhook_secret and request.headers.get("X-Telegram-Bot-Api-Secret-Token") != webhook_secret:
+        return "forbidden", 403
+
     data = request.get_json(silent=True) or {}
     message = data.get("message", {})
 
     chat_id = message.get("chat", {}).get("id")
+    user_id = message.get("from", {}).get("id") or chat_id
     command = (message.get("text") or "").strip()
+    command = MENU_COMMANDS.get(command, command)
+    admin_ids = {value.strip() for value in os.environ.get("ADMIN_TELEGRAM_IDS", "").split(",") if value.strip()}
+    webhook_secret = os.environ.get("TELEGRAM_WEBHOOK_SECRET", "")
+    valid_webhook = bool(webhook_secret) and request.headers.get("X-Telegram-Bot-Api-Secret-Token") == webhook_secret
+    is_admin = str(user_id) in admin_ids and valid_webhook
 
     if not chat_id:
         return "ok", 200
@@ -753,17 +803,182 @@ def webhook():
         import_vk_csv(chat_id, document.get("file_id"))
         return "ok", 200
 
-    if command.startswith("/start"):
+    if command.startswith("/ai"):
+        question = command[len("/ai"):].strip()
+        if not question:
+            send(chat_id, "ИИ-помощник «Работа рядом»\n\nПримеры:\n/ai Помоги улучшить моё резюме на должность менеджера\n/ai Составь вакансию продавца с графиком 2/2\n/ai Какие вопросы задать на собеседовании?\n\nОтправляйте только те сведения, которыми готовы поделиться с ИИ. Не присылайте паспортные и банковские данные.")
+        else:
+            try:
+                send(chat_id, "Готовлю ответ ИИ…")
+                answer = ask_assistant(question)
+                send(chat_id, answer)
+            except (AssistantUnavailable, ValueError) as error:
+                send(chat_id, str(error))
+
+    elif command.startswith("/jobs"):
+        city = command[len("/jobs"):].strip()
+        items = list_active_vacancies(city=city, limit=10)
+        if not items:
+            send(chat_id, "Пока нет опубликованных вакансий. Каталог пополняется.")
+        else:
+            for item in items:
+                salary = ""
+                if item.get("salary_min") or item.get("salary_max"):
+                    salary = f"\nЗарплата: {item.get('salary_min') or 'не указана'}–{item.get('salary_max') or 'не указана'}"
+                send(chat_id, f"{item['title']}\n{item.get('city') or 'Регион не указан'}{salary}\nID вакансии: {item['id']}")
+
+    elif command.startswith("/platform"):
+        send(chat_id, "Платформа «Работа рядом» подключена.\nКаталог вакансий: /jobs\nПроверка сервиса: /platform/health")
+
+    elif command.startswith("/myid"):
+        send(chat_id, f"Ваш Telegram ID: {user_id}. Для доступа к администрированию его нужно добавить в ADMIN_TELEGRAM_IDS на сервере.")
+
+    elif command.startswith("/deletecandidate"):
+        if command.strip() == "/deletecandidate CONFIRM":
+            delete_candidate_profile(user_id)
+            send(chat_id, "Анкета соискателя и связанные отклики удалены.")
+        else:
+            send(chat_id, "Чтобы удалить анкету и все связанные отклики, отправьте: /deletecandidate CONFIRM")
+
+    elif command.startswith("/candidate"):
+        parts = [part.strip() for part in command[len("/candidate"):].split("|")]
+        if len(parts) < 2 or not parts[0] or not parts[1]:
+            send(chat_id, "Формат анкеты:\n/candidate Имя | Город | Желаемая зарплата | Навыки | Опыт\nКонтакты остаются закрытыми.")
+        else:
+            try:
+                salary = int(parts[2]) if len(parts) > 2 and parts[2] else None
+                save_candidate(user_id, parts[0], parts[1], salary,
+                               parts[3] if len(parts) > 3 else "",
+                               parts[4] if len(parts) > 4 else "")
+                send(chat_id, "Анкета сохранена. По умолчанию она закрыта от работодателей. Для поиска вакансий: /jobs [город].")
+            except ValueError:
+                send(chat_id, "Зарплата должна быть целым числом в рублях.")
+
+    elif command.startswith("/employer"):
+        parts = [part.strip() for part in command[len("/employer"):].split("|")]
+        if len(parts) < 1 or not parts[0]:
+            send(chat_id, "Формат: /employer Название компании | Контактное лицо")
+        else:
+            employer_id = save_employer(user_id, parts[0], parts[1] if len(parts) > 1 else "")
+            send(chat_id, f"Заявка работодателя создана. ID: {employer_id}. Статус проверки: ожидает подтверждения.")
+
+    elif command.startswith("/newvacancy"):
+        parts = [part.strip() for part in command[len("/newvacancy"):].split("|")]
+        if len(parts) < 5 or not parts[0] or not parts[1] or not parts[4]:
+            send(chat_id, "Формат:\n/newvacancy Должность | Город | Зарплата от | Зарплата до | Описание")
+        else:
+            try:
+                salary_min = int(parts[2]) if parts[2] else None
+                salary_max = int(parts[3]) if parts[3] else None
+                if salary_min is not None and salary_max is not None and salary_min > salary_max:
+                    raise ValueError("Минимальная зарплата выше максимальной.")
+                vacancy_id = create_vacancy(user_id, parts[0], parts[1], parts[4], salary_min, salary_max)
+                send(chat_id, f"Вакансия отправлена на проверку. ID: {vacancy_id}. До одобрения она не видна в общем каталоге.")
+            except ValueError as error:
+                send(chat_id, str(error))
+
+    elif command.startswith("/apply"):
+        parts = command[len("/apply"):].strip().split(maxsplit=1)
+        if not parts or not parts[0].isdigit():
+            send(chat_id, "Формат: /apply ID_вакансии [короткое сопроводительное сообщение]")
+        else:
+            try:
+                application_id = apply_to_vacancy(user_id, int(parts[0]), parts[1] if len(parts) > 1 else "")
+                send(chat_id, f"Отклик №{application_id} отправлен работодателю. При отклике работодатель увидит имя, город, навыки и опыт из вашей анкеты.")
+                recipient = application_employer_recipient(application_id)
+                if recipient:
+                    send(recipient["channel_user_id"], f"Новый отклик на вакансию «{recipient['title']}». Посмотреть отклики: /applications")
+            except ValueError as error:
+                send(chat_id, str(error))
+
+    elif command.startswith("/applications"):
+        items = employer_applications(user_id)
+        if not items:
+            send(chat_id, "Откликов пока нет. Они появятся здесь после откликов на ваши опубликованные вакансии.")
+        else:
+            for item in items:
+                send(chat_id, f"Отклик #{item['id']} · {item['title']}\nКандидат: {item['display_name']}\nГород: {item['city']}\nНавыки: {item['skills_text'] or 'не указаны'}\nОпыт: {item['experience_text'] or 'не указан'}\nСообщение: {item['message'] or 'нет'}\nСтатус: {item['status']}\nИзменить: /status {item['id']} interview")
+
+    elif command.startswith("/myapplications"):
+        items = candidate_applications(user_id)
+        if not items:
+            send(chat_id, "У вас пока нет откликов. Найдите вакансию через /jobs.")
+        else:
+            for item in items:
+                send(chat_id, f"Отклик #{item['id']} · {item['title']}\n{item['city']}\nСтатус: {item['status']}")
+
+    elif command.startswith("/status"):
+        parts = command.split()
+        if len(parts) != 3 or not parts[1].isdigit():
+            send(chat_id, "Формат: /status ID_отклика viewed|interview|rejected|hired")
+        else:
+            try:
+                candidate_chat_id = update_application_status(user_id, int(parts[1]), parts[2])
+                send(chat_id, "Статус отклика обновлён.")
+                send(candidate_chat_id, f"Работодатель обновил статус вашего отклика №{parts[1]}: {parts[2]}.")
+            except ValueError as error:
+                send(chat_id, str(error))
+
+    elif command.startswith("/moderation"):
+        if not is_admin:
+            send(chat_id, "Команда доступна только администратору.")
+        else:
+            queue = moderation_queue()
+            if not queue:
+                send(chat_id, "Очередь модерации пуста.")
+            else:
+                for item in queue:                    send(chat_id, f"Вакансия #{item['id']}: {item['title']}\n{item['company_name'] or 'Компания не указана'} · {item['city']}\nРаботодатель: {item['verification_status']}\n/verify {item['employer_id']} — подтвердить работодателя\n/approve {item['id']} — опубликовать после проверки\n/reject {item['id']} — отклонить")
+
+    elif command.startswith("/verify"):
+        if not is_admin:
+            send(chat_id, "Команда доступна только администратору.")
+        else:
+            parts = command.split()
+            try:
+                verify_employer(user_id, int(parts[1]))
+                send(chat_id, "Работодатель подтверждён.")
+            except (ValueError, IndexError) as error:
+                send(chat_id, str(error) or "Формат: /verify ID_работодателя")
+
+    elif command.startswith("/approve") or command.startswith("/reject"):
+        if not is_admin:
+            send(chat_id, "Команда доступна только администратору.")
+        else:
+            parts = command.split()
+            try:
+                decision = "active" if parts[0] == "/approve" else "rejected"
+                moderate_vacancy(user_id, int(parts[1]), decision)
+                send(chat_id, "Вакансия опубликована." if decision == "active" else "Вакансия отклонена.")
+            except (ValueError, IndexError) as error:
+                send(chat_id, str(error) or "Укажи ID вакансии.")
+
+    elif command.startswith("/start"):
         send(
             chat_id,
-            "Бот для поиска VK-сообществ по России.\n\n"
+            "Работа рядом — единая платформа вакансий и поиска работы.\n\n"
+            "/ai вопрос — ИИ-помощник соискателям и работодателям\n"
+            "/jobs [город] — посмотреть опубликованные вакансии\n"
+            "/platform — информация о платформе\n"
+            "/myid — показать ваш Telegram ID\n"
+            "/candidate — создать анкету соискателя\n"
+            "/deletecandidate CONFIRM — удалить анкету и отклики\n"
+            "/employer — регистрация работодателя\n"
+            "/newvacancy — подать вакансию на проверку\n"
+            "/apply ID — откликнуться на вакансию\n"
+            "/applications — отклики работодателю\n"
+            "/myapplications — мои отклики\n"
+            "/status ID статус — обновить статус отклика\n\n"
+            "Инструменты VK-сообществ:\n"
             "/login — подключить VK\n"
             "/search — широкий поиск по всем тематикам\n"
             "/search слово — поиск по своему запросу\n"
             "/database — показать базу\n"
             "/candidates — показать подходящие по настройкам группы\n"
             "/export — выгрузить общий CSV-каталог\n\n"
-            "Пришли CSV из TargetHunter прямо сюда — бот объединит ссылки и уберёт дубли."
+            "Работодателям: сначала /employer, затем /newvacancy.\n"
+            "Соискателям: /candidate, затем /jobs и /apply ID.\n\n"
+            "Пришли CSV из TargetHunter прямо сюда — бот объединит ссылки и уберёт дубли.",
+            reply_markup=MAIN_MENU
         )
 
     elif command.startswith("/login"):
@@ -863,8 +1078,61 @@ def webhook():
     return "ok", 200
 
 
+def configure_telegram_commands():
+    if not TOKEN:
+        return
+    commands = [
+        {"command": "start", "description": "Главное меню"},
+        {"command": "ai", "description": "ИИ-помощник"},
+        {"command": "jobs", "description": "Найти опубликованные вакансии"},
+        {"command": "candidate", "description": "Создать анкету соискателя"},
+        {"command": "employer", "description": "Зарегистрировать работодателя"},
+        {"command": "newvacancy", "description": "Подать вакансию на проверку"},
+        {"command": "apply", "description": "Откликнуться на вакансию"},
+        {"command": "applications", "description": "Отклики работодателю"},
+        {"command": "myapplications", "description": "Мои отклики"},
+        {"command": "status", "description": "Обновить статус отклика"},
+        {"command": "myid", "description": "Показать Telegram ID"},
+        {"command": "deletecandidate", "description": "Удалить анкету соискателя"},
+        {"command": "platform", "description": "О платформе"},
+        {"command": "login", "description": "Подключить VK"},
+        {"command": "search", "description": "Поиск VK-сообществ"},
+    ]
+    try:
+        requests.post(f"{API}/setMyCommands", json={"commands": commands}, timeout=15).raise_for_status()
+    except Exception:
+        pass
+
+
+configure_telegram_commands()
+
+
+def configure_telegram_webhook():
+    public_url = os.environ.get("WEBHOOK_PUBLIC_URL", "").strip()
+    secret = os.environ.get("TELEGRAM_WEBHOOK_SECRET", "")
+    if not TOKEN or not public_url or not secret:
+        return
+    try:
+        requests.post(
+            f"{API}/setWebhook",
+            json={
+                "url": public_url.rstrip("/") + "/webhook",
+                "secret_token": secret,
+                "allowed_updates": ["message"]
+            },
+            timeout=15
+        ).raise_for_status()
+    except Exception:
+        # The app still starts; hosting logs should be checked if webhook setup fails.
+        pass
+
+
+configure_telegram_webhook()
+
+
 if __name__ == "__main__":
     db().close()
+    init_platform_db()
 
     app.run(
         host="0.0.0.0",

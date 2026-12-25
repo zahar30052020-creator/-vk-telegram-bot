@@ -1,0 +1,122 @@
+import os
+import tempfile
+import unittest
+
+TEMP_DIR = tempfile.TemporaryDirectory()
+os.environ["PLATFORM_DB_PATH"] = os.path.join(TEMP_DIR.name, "test-platform.db")
+
+import platform_core
+
+
+class PlatformCoreTests(unittest.TestCase):
+    def setUp(self):
+        path = os.environ["PLATFORM_DB_PATH"]
+        if os.path.exists(path):
+            os.remove(path)
+        platform_core.init_platform_db()
+
+    def test_schema_initializes_and_health_endpoint_works(self):
+        app = __import__("flask").Flask(__name__)
+        app.register_blueprint(platform_core.platform_bp)
+        response = app.test_client().get("/platform/health")
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.get_json()["ok"])
+
+    def test_only_active_vacancies_are_public(self):
+        with platform_core.connect() as conn:
+            conn.execute(
+                "INSERT INTO vacancies (title, city, status) VALUES (?, ?, ?)",
+                ("Водитель", "Саранск", "active"),
+            )
+            conn.execute(
+                "INSERT INTO vacancies (title, city, status) VALUES (?, ?, ?)",
+                ("Черновик", "Саранск", "draft"),
+            )
+        items = platform_core.list_active_vacancies("Саранск", 10)
+        self.assertEqual([item["title"] for item in items], ["Водитель"])
+
+    def test_candidate_application_and_duplicate_protection(self):
+        platform_core.save_candidate(101, "Иван", "Саранск", 60000, "Вождение", "2 года")
+        with platform_core.connect() as conn:
+            conn.execute(
+                "INSERT INTO vacancies(title, city, status) VALUES (?, ?, 'active')",
+                ("Водитель", "Саранск"),
+            )
+        application_id = platform_core.apply_to_vacancy(101, 1, "Готов выйти")
+        self.assertEqual(application_id, 1)
+        with self.assertRaises(ValueError):
+            platform_core.apply_to_vacancy(101, 1, "Повтор")
+
+    def test_vacancy_requires_verified_employer_before_publication(self):
+        employer_id = platform_core.save_employer(202, "ООО Ромашка", "Анна")
+        vacancy_id = platform_core.create_vacancy(202, "Кладовщик", "Саранск", "Склад")
+        with self.assertRaises(ValueError):
+            platform_core.moderate_vacancy(999, vacancy_id, "active")
+        platform_core.verify_employer(999, employer_id)
+        platform_core.moderate_vacancy(999, vacancy_id, "active")
+        self.assertEqual(platform_core.list_active_vacancies("Саранск")[0]["title"], "Кладовщик")
+
+    def test_vacancy_is_pending_until_moderated(self):
+        platform_core.save_employer(303, "ООО Тест", "Ирина")
+        vacancy_id = platform_core.create_vacancy(303, "Комплектовщик", "Пенза", "Работа на складе")
+        self.assertEqual(platform_core.list_active_vacancies("Пенза"), [])
+        self.assertEqual(platform_core.moderation_queue()[0]["id"], vacancy_id)
+        self.assertEqual(platform_core.moderation_queue()[0]["employer_id"], 1)
+
+
+    def test_employer_can_read_only_own_applications_and_update_status(self):
+        platform_core.save_candidate(401, "Мария", "Саранск", 50000, "кассир", "1 год")
+        platform_core.save_employer(402, "Магазин", "Олег")
+        vacancy_id = platform_core.create_vacancy(402, "Кассир", "Саранск", "Смена")
+        employer_id = platform_core.save_employer(402, "Магазин", "Олег")
+        platform_core.verify_employer(900, employer_id)
+        platform_core.moderate_vacancy(900, vacancy_id, "active")
+        application_id = platform_core.apply_to_vacancy(401, vacancy_id, "Готова")
+        items = platform_core.employer_applications(402)
+        self.assertEqual(items[0]["id"], application_id)
+        self.assertEqual(platform_core.candidate_applications(401)[0]["status"], "new")
+        candidate_chat = platform_core.update_application_status(402, application_id, "interview")
+        self.assertEqual(candidate_chat, "401")
+        self.assertEqual(platform_core.candidate_applications(401)[0]["status"], "interview")
+        with self.assertRaises(ValueError):
+            platform_core.update_application_status(999, application_id, "hired")
+
+
+    def test_candidate_can_delete_profile_and_applications(self):
+        platform_core.save_candidate(501, "Пётр", "Пенза", 45000, "сборка", "без опыта")
+        platform_core.save_employer(502, "Завод", "Ольга")
+        vacancy_id = platform_core.create_vacancy(502, "Сборщик", "Пенза", "Цех")
+        employer_id = platform_core.save_employer(502, "Завод", "Ольга")
+        platform_core.verify_employer(901, employer_id)
+        platform_core.moderate_vacancy(901, vacancy_id, "active")
+        platform_core.apply_to_vacancy(501, vacancy_id)
+        platform_core.delete_candidate_profile(501)
+        self.assertEqual(platform_core.candidate_applications(501), [])
+        with platform_core.connect() as conn:
+            self.assertIsNone(conn.execute(
+                "SELECT 1 FROM candidate_profiles cp JOIN platform_users u ON u.id=cp.user_id WHERE u.channel_user_id='501'"
+            ).fetchone())
+
+
+    def test_public_homepage_renders(self):
+        import main
+        response = main.app.test_client().get("/")
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("Работа рядом".encode("utf-8"), response.data)
+
+    def test_webhook_rejects_requests_without_secret(self):
+        import main
+        from unittest.mock import patch
+        with patch.dict(os.environ, {"TELEGRAM_WEBHOOK_SECRET": "test-secret"}):
+            response = main.app.test_client().post(
+                "/webhook",
+                json={"message": {"chat": {"id": 123}, "from": {"id": 123}, "text": "/start"}},
+            )
+        self.assertEqual(response.status_code, 403)
+
+    def test_limit_is_bounded(self):
+        self.assertEqual(platform_core.list_active_vacancies(limit=500), [])
+
+
+if __name__ == "__main__":
+    unittest.main()
