@@ -746,6 +746,51 @@ def _password_digest(password, salt=None):
     return salt + "$" + digest
 
 
+def normalize_phone_number(value):
+    """Normalize phone number to E.164; ownership verification is a separate step."""
+    raw = "".join(ch for ch in str(value or "") if ch.isdigit() or ch == "+")
+    if raw.startswith("8") and len(raw) == 11:
+        raw = "+7" + raw[1:]
+    elif raw.startswith("7") and len(raw) == 11:
+        raw = "+" + raw
+    elif raw.startswith("9") and len(raw) == 10:
+        raw = "+7" + raw
+    if not raw.startswith("+") or not raw[1:].isdigit() or not (8 <= len(raw[1:]) <= 15):
+        raise ValueError("Введите телефон в международном формате, например +7 900 123-45-67.")
+    return raw
+
+
+def assess_registration_risk(role, email, company_name="", contact_name=""):
+    """Explainable checks. Repeated names are deliberately ignored."""
+    score, reasons = 0, []
+    domain = (email or "").strip().lower().rsplit("@", 1)[-1]
+    if domain in {"mailinator.com", "10minutemail.com", "tempmail.com", "guerrillamail.com"}:
+        score += 45
+        reasons.append("одноразовый почтовый домен")
+    if role == "employer":
+        normalized_company = "".join(ch for ch in (company_name or "").casefold() if ch.isalnum())
+        if len(normalized_company) < 3:
+            score += 20
+            reasons.append("слишком короткое название организации")
+        if not (contact_name or "").strip():
+            score += 10
+            reasons.append("не указано контактное лицо")
+    level = "high" if score >= 60 else "review" if score >= 30 else "low"
+    return score, level, "; ".join(reasons)
+
+
+def list_registration_risk_cases(limit=50):
+    with connect() as conn:
+        rows = conn.execute("SELECT rc.id, rc.user_id, rc.risk_score, rc.risk_level, rc.reasons, rc.created_at, u.role, wa.email, p.phone_e164, ep.company_name FROM registration_risk_cases rc JOIN platform_users u ON u.id=rc.user_id LEFT JOIN web_accounts wa ON wa.user_id=u.id LEFT JOIN web_account_phones p ON p.user_id=u.id LEFT JOIN employer_profiles ep ON ep.user_id=u.id WHERE rc.status=? ORDER BY rc.risk_score DESC, rc.created_at ASC LIMIT ?", ("pending", max(1, min(int(limit), 100)))).fetchall()
+    return [dict(row) for row in rows]
+
+
+def resolve_registration_risk_case(case_id, reviewed_by="admin"):
+    with connect() as conn:
+        cur = conn.execute("UPDATE registration_risk_cases SET status=?, reviewed_at=CURRENT_TIMESTAMP, reviewed_by=? WHERE id=? AND status=?", ("reviewed", str(reviewed_by)[:120], int(case_id), "pending"))
+        if cur.rowcount != 1:
+            raise ValueError("Заявка не найдена или уже обработана.")
+
 def create_web_account(email, password, role, display_name="", city="", company_name="", contact_name="", desired_position=""):
     email = (email or "").strip().lower()
     if not re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", email) or len(email) > 254:
