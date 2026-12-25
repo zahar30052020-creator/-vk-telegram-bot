@@ -16,7 +16,7 @@ from urllib.parse import urlencode, urlparse, parse_qs, unquote
 
 from platform_core import (platform_bp, init_platform_db, list_active_vacancies,
     save_candidate, save_employer, create_vacancy, apply_to_vacancy,
-    moderate_vacancy, verify_employer, moderation_queue)
+    moderate_vacancy, verify_employer, moderation_queue,\n    employer_applications, candidate_applications, update_application_status,\n    application_employer_recipient)
 
 app = Flask(__name__)
 app.register_blueprint(platform_bp)
@@ -821,6 +821,37 @@ def webhook():
             try:
                 application_id = apply_to_vacancy(user_id, int(parts[0]), parts[1] if len(parts) > 1 else "")
                 send(chat_id, f"Отклик №{application_id} отправлен работодателю.")
+                recipient = application_employer_recipient(application_id)
+                if recipient:
+                    send(recipient["channel_user_id"], f"Новый отклик на вакансию «{recipient['title']}». Посмотреть отклики: /applications")
+            except ValueError as error:
+                send(chat_id, str(error))
+
+    elif command.startswith("/applications"):
+        items = employer_applications(user_id)
+        if not items:
+            send(chat_id, "Откликов пока нет. Они появятся здесь после откликов на ваши опубликованные вакансии.")
+        else:
+            for item in items:
+                send(chat_id, f"Отклик #{item['id']} · {item['title']}\nКандидат: {item['display_name']}\nГород: {item['city']}\nНавыки: {item['skills_text'] or 'не указаны'}\nОпыт: {item['experience_text'] or 'не указан'}\nСообщение: {item['message'] or 'нет'}\nСтатус: {item['status']}\nИзменить: /status {item['id']} interview")
+
+    elif command.startswith("/myapplications"):
+        items = candidate_applications(user_id)
+        if not items:
+            send(chat_id, "У вас пока нет откликов. Найдите вакансию через /jobs.")
+        else:
+            for item in items:
+                send(chat_id, f"Отклик #{item['id']} · {item['title']}\n{item['city']}\nСтатус: {item['status']}")
+
+    elif command.startswith("/status"):
+        parts = command.split()
+        if len(parts) != 3 or not parts[1].isdigit():
+            send(chat_id, "Формат: /status ID_отклика viewed|interview|rejected|hired")
+        else:
+            try:
+                candidate_chat_id = update_application_status(user_id, int(parts[1]), parts[2])
+                send(chat_id, "Статус отклика обновлён.")
+                send(candidate_chat_id, f"Работодатель обновил статус вашего отклика №{parts[1]}: {parts[2]}.")
             except ValueError as error:
                 send(chat_id, str(error))
 
@@ -867,7 +898,10 @@ def webhook():
             "/candidate — создать анкету соискателя\n"
             "/employer — регистрация работодателя\n"
             "/newvacancy — подать вакансию на проверку\n"
-            "/apply ID — откликнуться на вакансию\n\n"
+            "/apply ID — откликнуться на вакансию\n"
+            "/applications — отклики работодателю\n"
+            "/myapplications — мои отклики\n"
+            "/status ID статус — обновить статус отклика\n\n"
             "Инструменты VK-сообществ:\n"
             "/login — подключить VK\n"
             "/search — широкий поиск по всем тематикам\n"
