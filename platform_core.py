@@ -2503,9 +2503,10 @@ def search_web_visible_candidates(user_id, city="", query="", employment_type=""
         params.append(limit)
         rows = conn.execute(sql, tuple(params)).fetchall()
     results = [dict(row) for row in rows]
-    for item in results:
-        positions = conn.execute("SELECT position FROM candidate_desired_positions WHERE user_id=? ORDER BY sort_order, position", (item["profile_user_id"],)).fetchall()
-        item["desired_positions"] = [row["position"] for row in positions]
+    with connect() as conn:
+        for item in results:
+            positions = conn.execute("SELECT position FROM candidate_desired_positions WHERE user_id=? ORDER BY sort_order, position", (item["profile_user_id"],)).fetchall()
+            item["desired_positions"] = [row["position"] for row in positions]
     return results
 
 
