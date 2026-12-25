@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#D92D20"><title>ИИ-помощник — анкета и вакансия</title>
+<link rel="stylesheet" href="/static/portal.css">
+<style>
+.ai-tools{max-width:980px;margin:28px auto;padding:0 18px}.ai-tools .muted{color:#667085;line-height:1.55}.ai-panel{background:#fff;border:1px solid #e4e9f2;border-radius:16px;padding:20px;margin:16px 0}.ai-panel label{display:block;font-weight:650;margin:12px 0}.ai-panel input,.ai-panel textarea{display:block;width:100%;margin-top:7px;padding:11px;border:1px solid #dfe4ec;border-radius:9px;font:inherit}.ai-panel textarea{min-height:84px;resize:vertical}.ai-panel button{background:#D92D20;color:#fff;border:0;border-radius:9px;padding:11px 16px;font-weight:750;cursor:pointer}.ai-panel button.secondary{background:#f2f4f7;color:#344054}.ai-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 14px}.ai-message{padding:12px;border-radius:9px;margin:12px 0;line-height:1.5}.ai-message.error{background:#fff0ef;color:#a21c15}.ai-message.notice{background:#ecfdf3;color:#067647}.ai-warning{background:#fff8e8;color:#7a5413;padding:12px;border-radius:9px;line-height:1.5}@media(max-width:650px){.ai-grid{grid-template-columns:1fr}}
+</style></head><body>
+<header><a href="/">Работа рядом</a><nav><a href="{% if role=='candidate' %}/candidate{% else %}/employer{% endif %}">Мой кабинет</a><a href="/">Каталог</a></nav></header>
+<main class="ai-tools"><a href="{% if role=='candidate' %}/candidate{% else %}/employer{% endif %}">← Назад в кабинет</a>
+<h1>{% if role=='candidate' %}ИИ-помощник по анкете{% else %}ИИ-конструктор вакансий{% endif %}</h1>
+<p class="muted">{% if role=='candidate' %}Расскажите о себе свободным текстом. ИИ разложит информацию по полям анкеты.{% else %}Опишите потребность в сотруднике своими словами. ИИ подготовит структуру вакансии.{% endif %}</p>
+{% if error %}<div class="ai-message error">{{ error }}</div>{% endif %}{% if notice %}<div class="ai-message notice">{{ notice }}</div>{% endif %}
+<section class="ai-panel"><h2>1. Опишите задачу</h2><form method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="action" value="generate">
+<label>{% if role=='candidate' %}Ваш опыт, навыки и какую работу ищете{% else %}Кого ищете, чем предстоит заниматься и какие условия предлагаете{% endif %}
+<textarea name="description" maxlength="2500" required placeholder="{% if role=='candidate' %}Например: работал водителем 5 лет, категория C, знаю город, ищу работу в Саранске на полный день...{% else %}Например: нужен кладовщик на склад в Саранске, график 2/2, зарплата 60–70 тысяч, приём и выдача товара...{% endif %}"></textarea></label><button type="submit">Составить черновик</button></form></section>
+{% if draft and draft.data %}
+<section class="ai-panel"><h2>2. Проверьте и отредактируйте результат</h2><p class="ai-warning">ИИ не сохраняет и не публикует данные автоматически. Проверьте факты, зарплату и условия. Исправьте ошибки перед подтверждением.</p>
+<form method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="action" value="save">
+{% if role=='candidate' %}
+<div class="ai-grid"><label>Имя<input name="display_name" maxlength="120" value="{{ draft.data.display_name }}"></label><label>Город<input name="city" maxlength="120" value="{{ draft.data.city }}"></label><label>Желаемая зарплата от, ₽<input name="desired_salary_min" type="number" min="0" value="{{ draft.data.desired_salary_min if draft.data.desired_salary_min is not none else '' }}"></label><label>Занятость и график<input name="employment_type" maxlength="120" value="{{ draft.data.employment_type }}"></label></div>
+<label>Навыки<textarea name="skills_text" maxlength="2000">{{ draft.data.skills_text }}</textarea></label><label>Опыт<textarea name="experience_text" maxlength="2000">{{ draft.data.experience_text }}</textarea></label>
+<button type="submit">Проверил — сохранить анкету</button>
+{% else %}
+<div class="ai-grid"><label>Должность<input name="title" maxlength="180" required value="{{ draft.data.title }}"></label><label>Город<input name="city" maxlength="120" required value="{{ draft.data.city }}"></label><label>Зарплата от, ₽<input name="salary_min" type="number" min="0" value="{{ draft.data.salary_min if draft.data.salary_min is not none else '' }}"></label><label>Зарплата до, ₽<input name="salary_max" type="number" min="0" value="{{ draft.data.salary_max if draft.data.salary_max is not none else '' }}"></label><label>График<input name="schedule" maxlength="120" value="{{ draft.data.schedule }}"></label><label>Занятость<input name="employment_type" maxlength="120" value="{{ draft.data.employment_type }}"></label></div>
+<label>Описание вакансии<textarea name="description" maxlength="4000" required>{{ draft.data.description }}</textarea></label>
+{% if employer and employer.verification_status=='verified' %}<button type="submit">Проверил — отправить на модерацию</button>{% else %}<p class="ai-warning">Компания ещё не прошла проверку. Черновик можно проверить здесь, но отправить вакансию получится после проверки компании.</p>{% endif %}
+{% endif %}
+</form></section>{% endif %}
+</main></body></html>
