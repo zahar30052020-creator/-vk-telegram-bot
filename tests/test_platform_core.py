@@ -131,6 +131,17 @@ class PlatformCoreTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertIn("Работа рядом".encode("utf-8"), response.data)
 
+    def test_registration_renders_searchable_profession_picker_and_api(self):
+        import main
+        client = main.app.test_client()
+        page = client.get("/register")
+        self.assertEqual(page.status_code, 200)
+        self.assertIn("data-profession-picker".encode("utf-8"), page.data)
+        self.assertIn("Профессия".encode("utf-8"), page.data)
+        suggestions = client.get("/api/professions?q=врач")
+        self.assertEqual(suggestions.status_code, 200)
+        self.assertIn("Врач-терапевт", suggestions.get_json()["professions"])
+
     def test_webhook_rejects_requests_without_secret(self):
         import main
         from unittest.mock import patch
