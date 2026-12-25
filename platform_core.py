@@ -105,12 +105,6 @@ def init_platform_db():
             password_hash TEXT NOT NULL,
             created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
         );
-        CREATE TABLE IF NOT EXISTS saved_vacancies (
-            user_id INTEGER NOT NULL REFERENCES platform_users(id) ON DELETE CASCADE,
-            vacancy_id INTEGER NOT NULL REFERENCES vacancies(id) ON DELETE CASCADE,
-            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-            PRIMARY KEY(user_id, vacancy_id)
-        );
         CREATE TABLE IF NOT EXISTS candidate_profiles (
             user_id INTEGER PRIMARY KEY REFERENCES platform_users(id) ON DELETE CASCADE,
             display_name TEXT NOT NULL DEFAULT '',
@@ -147,6 +141,12 @@ def init_platform_db():
                 CHECK(status IN ('draft','pending','active','paused','closed','rejected')),
             created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
             updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        );
+        CREATE TABLE IF NOT EXISTS saved_vacancies (
+            user_id INTEGER NOT NULL REFERENCES platform_users(id) ON DELETE CASCADE,
+            vacancy_id INTEGER NOT NULL REFERENCES vacancies(id) ON DELETE CASCADE,
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            PRIMARY KEY(user_id, vacancy_id)
         );
         CREATE TABLE IF NOT EXISTS applications (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -613,6 +613,19 @@ def reject_employer(admin_channel_user_id, employer_id):
             (admin["id"], employer_id),
         )
         return str(row["channel_user_id"])
+
+
+def get_active_vacancy(vacancy_id):
+    with connect() as conn:
+        row = conn.execute(
+            """SELECT v.id, v.title, v.city, v.description, v.salary_min, v.salary_max,
+                      v.schedule, v.employment_type, v.created_at,
+                      e.company_name, e.verification_status
+               FROM vacancies v LEFT JOIN employer_profiles e ON e.id=v.employer_id
+               WHERE v.id=? AND v.status='active'""",
+            (int(vacancy_id),),
+        ).fetchone()
+    return dict(row) if row else None
 
 
 def list_active_vacancies(city="", limit=10, query="", salary_from=None):
