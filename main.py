@@ -30,7 +30,7 @@ from platform_core import (platform_bp, init_platform_db, list_active_vacancies,
     update_web_candidate_profile, apply_web_user, toggle_saved_vacancy,
     web_candidate_dashboard, create_web_vacancy, web_employer_dashboard,
     web_update_application_status, get_active_vacancy, withdraw_web_application,
-    send_application_message, get_application_messages)
+    send_application_message, get_application_messages, web_update_vacancy_status)
 
 app = Flask(__name__)
 app.register_blueprint(platform_bp)
@@ -1035,6 +1035,16 @@ def web_employer_portal():
                     request.form.get("status", "")
                 )
                 notice = "Статус отклика обновлён."
+            elif action == "vacancy_status":
+                status = web_update_vacancy_status(
+                    account["user_id"], int(request.form.get("vacancy_id", "0")),
+                    request.form.get("status", "")
+                )
+                notice = {
+                    "paused": "Вакансия приостановлена.",
+                    "closed": "Вакансия закрыта.",
+                    "pending": "Вакансия повторно отправлена на модерацию."
+                }.get(status, "Статус вакансии обновлён.")
         except (ValueError, TypeError) as exc:
             error = str(exc) or "Проверьте введённые данные."
     data = web_employer_dashboard(account["user_id"])
