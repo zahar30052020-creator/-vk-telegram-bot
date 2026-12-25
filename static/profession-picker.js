@@ -125,13 +125,20 @@
       }
     }
     input.addEventListener("focus", () => {
-      if (!value.value) search(input.value.trim());
+      const query = input.value.trim();
+      if (query.length) search(query);
     });
     input.addEventListener("input", () => {
       value.value = "";
       if (hint) hint.textContent = "Выберите один вариант из списка — произвольный текст не сохранится.";
       clearTimeout(timer);
-      timer = setTimeout(() => search(input.value.trim()), 180);
+      const query = input.value.trim();
+      if (!query) {
+        closeOptions();
+        if (vacancies) vacancies.hidden = true;
+        return;
+      }
+      timer = setTimeout(() => search(query), 100);
     });
     input.addEventListener("keydown", (event) => {
       const buttons = Array.from(options.querySelectorAll("button.profession-option"));
@@ -165,7 +172,7 @@
         }
       });
     }
+    closeOptions();
     if (initial) loadMatches(initial, true);
-    else search("");
   });
 })();
