@@ -1484,7 +1484,8 @@ def webhook():
                 salary = ""
                 if item.get("salary_min") or item.get("salary_max"):
                     salary = f"\nЗарплата: {item.get('salary_min') or 'не указана'}–{item.get('salary_max') or 'не указана'}"
-                send(chat_id, f"{item['title']}\n{item.get('city') or 'Регион не указан'}{salary}\nID вакансии: {item['id']}")
+                detail_url = f"https://vk-telegram-bot-r7cg.onrender.com/vacancy/{item['id']}"
+                send(chat_id, f"{item['title']}\n{item.get('city') or 'Регион не указан'}{salary}\nОткрыть вакансию и откликнуться: {detail_url}\nИли отправьте /apply {item['id']}")
 
     elif command.startswith("/platform"):
         send(chat_id, "Платформа «Работа рядом» подключена.\nКаталог вакансий: /jobs\nПроверка сервиса: /platform/health")
