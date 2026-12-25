@@ -33,7 +33,7 @@ from platform_core import (platform_bp, init_platform_db, list_active_vacancies,
     web_candidate_dashboard, create_web_vacancy, web_employer_dashboard,
     web_update_application_status, get_active_vacancy, withdraw_web_application,
     send_application_message, get_application_messages, web_update_vacancy_status,
-    confirm_vacancy_freshness, report_vacancy, list_vacancy_reports, resolve_vacancy_report, get_user_notifications, save_search, list_saved_searches, delete_saved_search, search_web_visible_candidates, create_candidate_invitation, respond_to_candidate_invitation, get_web_vacancy_for_edit, update_web_vacancy_details, match_vacancies_for_candidate, match_candidates_for_employer, telegram_matching_role, create_ad_inquiry, create_ad_campaign, list_ad_campaigns, list_pending_ad_campaigns, moderate_ad_campaign, set_ad_campaign_status)
+    confirm_vacancy_freshness, report_vacancy, list_vacancy_reports, resolve_vacancy_report, get_user_notifications, save_search, list_saved_searches, delete_saved_search, search_web_visible_candidates, create_candidate_invitation, respond_to_candidate_invitation, get_web_vacancy_for_edit, update_web_vacancy_details, match_vacancies_for_candidate, match_candidates_for_employer, telegram_matching_role, create_ad_inquiry, create_ad_campaign, list_ad_campaigns, list_pending_ad_campaigns, moderate_ad_campaign, set_ad_campaign_status, list_platform_users, ban_platform_user, unban_platform_user, is_user_banned)
 
 app = Flask(__name__)
 app.register_blueprint(platform_bp)
@@ -899,7 +899,7 @@ def current_web_account():
     if not user_id:
         return None
     account = web_account(user_id)
-    if not account:
+    if not account or is_user_banned(user_id):
         session.clear()
         return None
     return account
@@ -1880,6 +1880,46 @@ def webhook():
                 send(chat_id, "Рекламная заявка обработана. Перед фактической публикацией проверьте маркировку и сведения о рекламодателе.")
             except (ValueError, IndexError) as error:
                 send(chat_id, str(error) or "Укажи ID рекламной заявки.")
+    elif command.startswith("/users") or command.startswith("/bans"):
+        if not is_admin:
+            send(chat_id, "Команда доступна только администратору.")
+        else:
+            users = list_platform_users(50)
+            if command.startswith("/bans"):
+                users = [item for item in users if item.get("banned_at")]
+            if not users:
+                send(chat_id, "Пользователей в списке нет.")
+            else:
+                lines = ["Пользователи платформы (ID — внутренний ID аккаунта):"]
+                for item in users:
+                    state = ("⛔ БАН: " + (item.get("ban_reason") or "без причины")) if item.get("banned_at") else "активен"
+                    lines.append(f"ID {item['id']} · {item['role']} · {item.get('email') or item['channel'] + ':' + item['channel_user_id']} · {state}")
+                lines.append("\\nКоманды: /ban ID причина · /unban ID · /bans")
+                send(chat_id, "\\n".join(lines)[:3900])
+    elif command.startswith("/ban"):
+        if not is_admin:
+            send(chat_id, "Команда доступна только администратору.")
+        else:
+            parts = command.split(maxsplit=2)
+            try:
+                if len(parts) < 2:
+                    raise ValueError("Формат: /ban ID причина")
+                ban_platform_user(int(parts[1]), parts[2] if len(parts) > 2 else "", str(user_id))
+                send(chat_id, f"Пользователь ID {int(parts[1])} заблокирован. Доступ к сайту закрыт.")
+            except (ValueError, TypeError) as error:
+                send(chat_id, str(error) or "Формат: /ban ID причина")
+    elif command.startswith("/unban"):
+        if not is_admin:
+            send(chat_id, "Команда доступна только администратору.")
+        else:
+            parts = command.split(maxsplit=1)
+            try:
+                if len(parts) < 2:
+                    raise ValueError("Формат: /unban ID")
+                unban_platform_user(int(parts[1]))
+                send(chat_id, f"Пользователь ID {int(parts[1])} разблокирован.")
+            except (ValueError, TypeError) as error:
+                send(chat_id, str(error) or "Формат: /unban ID")
     elif command.startswith("/reports"):
         if not is_admin:
             send(chat_id, "Команда доступна только администратору.")

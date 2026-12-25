@@ -141,6 +141,13 @@ def init_platform_db():
         );
         CREATE INDEX IF NOT EXISTS idx_ad_campaigns_user ON ad_campaigns(user_id, created_at);
         CREATE INDEX IF NOT EXISTS idx_ad_campaigns_status ON ad_campaigns(status, created_at);
+        CREATE TABLE IF NOT EXISTS user_bans (
+            user_id INTEGER PRIMARY KEY REFERENCES platform_users(id) ON DELETE CASCADE,
+            reason TEXT NOT NULL DEFAULT '',
+            banned_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            banned_by TEXT NOT NULL DEFAULT ''
+        );
+        CREATE INDEX IF NOT EXISTS idx_user_bans_banned_at ON user_bans(banned_at);
         CREATE TABLE IF NOT EXISTS candidate_profiles (
             user_id INTEGER PRIMARY KEY REFERENCES platform_users(id) ON DELETE CASCADE,
             display_name TEXT NOT NULL DEFAULT '',
@@ -369,6 +376,48 @@ def set_ad_campaign_status(user_id, campaign_id):
             raise ValueError("Активное размещение не найдено.")
 
 
+def is_user_banned(user_id):
+    with connect() as conn:
+        row = conn.execute("SELECT user_id FROM user_bans WHERE user_id=?", (int(user_id),)).fetchone()
+    return bool(row)
+
+
+def list_platform_users(limit=30):
+    with connect() as conn:
+        rows = conn.execute(
+            """SELECT u.id, u.channel, u.channel_user_id, u.role, wa.email,
+                      ub.reason AS ban_reason, ub.banned_at
+               FROM platform_users u
+               LEFT JOIN web_accounts wa ON wa.user_id=u.id
+               LEFT JOIN user_bans ub ON ub.user_id=u.id
+               ORDER BY u.id DESC LIMIT ?""",
+            (max(1, min(int(limit), 100)),),
+        ).fetchall()
+    return [dict(row) for row in rows]
+
+
+def ban_platform_user(user_id, reason="", banned_by="admin"):
+    reason = (reason or "").strip()[:500]
+    with connect() as conn:
+        exists = conn.execute("SELECT id FROM platform_users WHERE id=?", (int(user_id),)).fetchone()
+        if not exists:
+            raise ValueError("Пользователь с таким ID не найден.")
+        conn.execute(
+            """INSERT INTO user_bans(user_id, reason, banned_by)
+               VALUES (?, ?, ?)
+               ON CONFLICT(user_id) DO UPDATE SET
+                 reason=excluded.reason, banned_at=CURRENT_TIMESTAMP, banned_by=excluded.banned_by""",
+            (int(user_id), reason, str(banned_by)[:120]),
+        )
+
+
+def unban_platform_user(user_id):
+    with connect() as conn:
+        cur = conn.execute("DELETE FROM user_bans WHERE user_id=?", (int(user_id),))
+        if cur.rowcount != 1:
+            raise ValueError("Этот пользователь не заблокирован.")
+
+
 def get_or_create_user(channel, channel_user_id, role="candidate"):
     with connect() as conn:
         conn.execute(
@@ -452,6 +501,9 @@ def authenticate_web_account(email, password):
         else:
             _password_digest(password or "")
         if valid:
+            banned = conn.execute("SELECT user_id FROM user_bans WHERE user_id=?", (row["user_id"],)).fetchone()
+            if banned:
+                return None
             conn.execute("DELETE FROM web_auth_attempts WHERE email=?", (email,))
             return {"user_id": row["user_id"], "role": row["role"]}
         failed = (attempt["failed_attempts"] if attempt else 0) + 1
