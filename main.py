@@ -31,7 +31,7 @@ from platform_core import (platform_bp, init_platform_db, list_active_vacancies,
     web_candidate_dashboard, create_web_vacancy, web_employer_dashboard,
     web_update_application_status, get_active_vacancy, withdraw_web_application,
     send_application_message, get_application_messages, web_update_vacancy_status,
-    confirm_vacancy_freshness, report_vacancy, list_vacancy_reports, resolve_vacancy_report, get_user_notifications, save_search, list_saved_searches, delete_saved_search, search_web_visible_candidates, create_candidate_invitation, respond_to_candidate_invitation, get_web_vacancy_for_edit, update_web_vacancy_details, match_vacancies_for_candidate, match_candidates_for_employer, telegram_matching_role)
+    confirm_vacancy_freshness, report_vacancy, list_vacancy_reports, resolve_vacancy_report, get_user_notifications, save_search, list_saved_searches, delete_saved_search, search_web_visible_candidates, create_candidate_invitation, respond_to_candidate_invitation, get_web_vacancy_for_edit, update_web_vacancy_details, match_vacancies_for_candidate, match_candidates_for_employer, telegram_matching_role, create_ad_inquiry)
 
 app = Flask(__name__)
 app.register_blueprint(platform_bp)
@@ -698,7 +698,7 @@ MAIN_MENU = {
         [{"text": "🔎 Работа"}, {"text": "👤 Анкета"}],
         [{"text": "🏢 Компания"}, {"text": "➕ Вакансия"}],
         [{"text": "📨 Отклики"}, {"text": "📥 Входящие"}],
-        [{"text": "📊 Кабинет"}, {"text": "🤝 Подбор"}],
+        [{"text": "📊 Кабинет"}, {"text": "📣 Реклама"}],
         [{"text": "🌐 Сайт"}, {"text": "🤖 Помощник"}]
     ],
     "resize_keyboard": True,
@@ -718,7 +718,8 @@ MENU_COMMANDS = {
     "🔍 Кандидаты": "/findcandidates",
     "🌐 Сайт": "/site",
     "🤝 Подбор": "/matches",
-    "🤖 Помощник": "/ai"
+    "🤖 Помощник": "/ai",
+    "📣 Реклама": "/advertise"
 }
 
 APPLICATION_STATUS_LABELS = {
@@ -782,6 +783,42 @@ def notify_admins_about_employer(employer_id, company_name, contact_name, applic
     )
     for admin_id in admin_ids:
         send(admin_id, message)
+
+
+@app.route("/advertise", methods=["GET", "POST"])
+def advertise():
+    error = ""
+    if request.method == "POST":
+        if not valid_csrf():
+            return "Форма устарела. Обновите страницу и попробуйте снова.", 400
+        try:
+            inquiry_id = create_ad_inquiry(
+                request.form.get("company_name", ""),
+                request.form.get("contact_name", ""),
+                request.form.get("contact_method", ""),
+                request.form.get("placement", ""),
+                request.form.get("budget", ""),
+                request.form.get("message", ""),
+            )
+            admin_ids = {
+                value.strip() for value in os.environ.get("ADMIN_TELEGRAM_IDS", "").split(",")
+                if value.strip()
+            }
+            notice = (
+                "НОВАЯ ЗАЯВКА НА РЕКЛАМУ\n\n"
+                f"Заявка №{inquiry_id}\n"
+                f"Компания: {request.form.get('company_name', '')[:180]}\n"
+                f"Контакт: {request.form.get('contact_name', '')[:120]}\n"
+                f"Связь: {request.form.get('contact_method', '')[:180]}\n"
+                f"Формат: {request.form.get('placement', '')[:80]}\n"
+                f"Бюджет: {request.form.get('budget', '')[:120]}"
+            )
+            for admin_id in admin_ids:
+                send(admin_id, notice)
+            return render_template("advertise.html", submitted=True, csrf_token=csrf_token())
+        except ValueError as exc:
+            error = str(exc)
+    return render_template("advertise.html", error=error, submitted=False, csrf_token=csrf_token())
 
 
 @app.route("/")
@@ -1350,6 +1387,17 @@ def webhook():
     if not chat_id:
         return "ok", 200
 
+    if command == "/advertise":
+        send(
+            chat_id,
+            "Хотите разместить рекламу на нашей площадке?\n\n"
+            "Доступны рекламные размещения на сайте, в Telegram и продвижение вакансий. "
+            "Оставьте заявку — обсудим аудиторию, формат, сроки и стоимость:\n"
+            "https://vk-telegram-bot-r7cg.onrender.com/advertise",
+            reply_markup=MAIN_MENU
+        )
+        return "ok", 200
+
     if command == "/site":
         send(chat_id, "Откройте «Работа рядом»: https://vk-telegram-bot-r7cg.onrender.com", reply_markup=MAIN_MENU)
         return "ok", 200
@@ -1365,8 +1413,8 @@ def webhook():
                     lines = ["Подходящие вакансии по вашей анкете:", "Подбор сейчас учитывает город, зарплату и совпадение слов в навыках/опыте."]
                     for item in results:
                         salary = f" · до {item['salary_max']} ₽" if item.get("salary_max") else ""
-                        lines.append(f"\\n{item['title']} — {item.get('city') or 'город не указан'}{salary}\\nПочему подходит: {', '.join(item['match_reasons'])}\\nОтклик: /apply {item['id']}")
-                    send(chat_id, "\\n".join(lines)[:3900], reply_markup=MAIN_MENU)
+                        lines.append(f"\n{item['title']} — {item.get('city') or 'город не указан'}{salary}\nПочему подходит: {', '.join(item['match_reasons'])}\nОтклик: /apply {item['id']}")
+                    send(chat_id, "\n".join(lines)[:3900], reply_markup=MAIN_MENU)
             elif role == "employer":
                 results = match_candidates_for_employer(user_id)
                 if not results:
@@ -1374,8 +1422,8 @@ def webhook():
                 else:
                     lines = ["Кандидаты, которые могут подойти к вашим активным вакансиям:"]
                     for item in results:
-                        lines.append(f"\\n{item['display_name']} · {item['city']}\\nВакансия: {item['vacancy_title']}\\nПочему подходит: {', '.join(item['match_reasons'])}")
-                    send(chat_id, "\\n".join(lines)[:3900], reply_markup=MAIN_MENU)
+                        lines.append(f"\n{item['display_name']} · {item['city']}\nВакансия: {item['vacancy_title']}\nПочему подходит: {', '.join(item['match_reasons'])}")
+                    send(chat_id, "\n".join(lines)[:3900], reply_markup=MAIN_MENU)
             else:
                 send(chat_id, "Сначала создайте анкету через «Анкета» или зарегистрируйте компанию через «Компания».")
         except ValueError as error:
