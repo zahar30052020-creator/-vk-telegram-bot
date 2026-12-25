@@ -11,6 +11,7 @@ import re
 import hashlib
 import secrets
 import hmac
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 import psycopg2
 from psycopg2.extras import RealDictCursor
@@ -104,6 +105,12 @@ def init_platform_db():
             email TEXT NOT NULL UNIQUE,
             password_hash TEXT NOT NULL,
             created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        );
+        CREATE TABLE IF NOT EXISTS web_auth_attempts (
+            email TEXT PRIMARY KEY,
+            failed_attempts INTEGER NOT NULL DEFAULT 0,
+            locked_until TEXT,
+            updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
         );
         CREATE TABLE IF NOT EXISTS candidate_profiles (
             user_id INTEGER PRIMARY KEY REFERENCES platform_users(id) ON DELETE CASCADE,
@@ -237,25 +244,46 @@ def create_web_account(email, password, role, display_name="", city="", company_
 
 def authenticate_web_account(email, password):
     email = (email or "").strip().lower()
+    now = datetime.now(timezone.utc)
+    now_text = now.isoformat()
     with connect() as conn:
+        attempt = conn.execute(
+            "SELECT failed_attempts, locked_until FROM web_auth_attempts WHERE email=?",
+            (email,),
+        ).fetchone()
+        if attempt and attempt["locked_until"] and attempt["locked_until"] > now_text:
+            return None
         row = conn.execute(
             """SELECT wa.user_id, wa.password_hash, u.role
                FROM web_accounts wa JOIN platform_users u ON u.id=wa.user_id
                WHERE wa.email=?""",
             (email,),
         ).fetchone()
-    if not row:
-        # Keep the work factor similar for unknown addresses.
-        _password_digest(password or "")
-        return None
-    try:
-        salt, expected = row["password_hash"].split("$", 1)
-        actual = _password_digest(password or "", salt).split("$", 1)[1]
-    except (ValueError, TypeError):
-        return None
-    if not hmac.compare_digest(expected, actual):
-        return None
-    return {"user_id": row["user_id"], "role": row["role"]}
+        valid = False
+        if row:
+            try:
+                salt, expected = row["password_hash"].split("$", 1)
+                actual = _password_digest(password or "", salt).split("$", 1)[1]
+                valid = hmac.compare_digest(expected, actual)
+            except (ValueError, TypeError):
+                valid = False
+        else:
+            _password_digest(password or "")
+        if valid:
+            conn.execute("DELETE FROM web_auth_attempts WHERE email=?", (email,))
+            return {"user_id": row["user_id"], "role": row["role"]}
+        failed = (attempt["failed_attempts"] if attempt else 0) + 1
+        locked_until = (now + timedelta(minutes=15)).isoformat() if failed >= 5 else None
+        conn.execute(
+            """INSERT INTO web_auth_attempts(email, failed_attempts, locked_until, updated_at)
+               VALUES (?, ?, ?, CURRENT_TIMESTAMP)
+               ON CONFLICT(email) DO UPDATE SET
+                 failed_attempts=excluded.failed_attempts,
+                 locked_until=excluded.locked_until,
+                 updated_at=CURRENT_TIMESTAMP""",
+            (email, failed, locked_until),
+        )
+    return None
 
 
 def web_account(user_id):
