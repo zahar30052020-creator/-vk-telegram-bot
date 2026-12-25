@@ -5,12 +5,33 @@ import time
 from pathlib import Path
 
 import requests
+import psycopg2
+from psycopg2.extras import RealDictCursor
 from flask import Flask, request
 
 app = Flask(__name__)
 TOKEN = os.environ.get("BOT_TOKEN", "")
 API = f"https://api.telegram.org/bot{TOKEN}"
 DB_PATH = os.environ.get("DB_PATH", "./data/rabota_ryadom.db")
+DATABASE_URL = os.environ.get("DATABASE_URL", "").strip()
+
+
+class PostgresConnection:
+    def __init__(self, url):
+        self.conn = psycopg2.connect(url)
+
+    def execute(self, sql, params=()):
+        cursor = self.conn.cursor(cursor_factory=RealDictCursor)
+        cursor.execute(sql.replace("?", "%s"), params)
+        return cursor
+
+    def commit(self):
+        self.conn.commit()
+
+    def close(self):
+        self.conn.close()
+
+
 
 MAIN_MENU = {
     "keyboard": [
@@ -47,6 +68,27 @@ FIELDS = {
 
 
 def db():
+    if DATABASE_URL:
+        conn = PostgresConnection(DATABASE_URL)
+        conn.execute("""CREATE TABLE IF NOT EXISTS user_state (
+            user_id BIGINT PRIMARY KEY, flow TEXT NOT NULL, step INTEGER NOT NULL,
+            payload TEXT NOT NULL DEFAULT '{}', updated_at BIGINT NOT NULL)""")
+        conn.execute("""CREATE TABLE IF NOT EXISTS profiles (
+            user_id BIGINT PRIMARY KEY, full_name TEXT NOT NULL, city TEXT NOT NULL,
+            profession TEXT NOT NULL, experience TEXT NOT NULL,
+            consent INTEGER NOT NULL DEFAULT 0, created_at BIGINT NOT NULL)""")
+        conn.execute("""CREATE TABLE IF NOT EXISTS vacancies (
+            id BIGSERIAL PRIMARY KEY, employer_id BIGINT NOT NULL,
+            company TEXT NOT NULL, city TEXT NOT NULL, title TEXT NOT NULL,
+            salary TEXT NOT NULL, description TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'published', created_at BIGINT NOT NULL)""")
+        conn.execute("""CREATE TABLE IF NOT EXISTS applications (
+            id BIGSERIAL PRIMARY KEY, vacancy_id BIGINT NOT NULL,
+            candidate_id BIGINT NOT NULL, created_at BIGINT NOT NULL,
+            UNIQUE(vacancy_id, candidate_id))""")
+        conn.commit()
+        return conn
+
     Path(DB_PATH).parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(DB_PATH, timeout=20)
     conn.row_factory = sqlite3.Row
@@ -187,10 +229,10 @@ def handle_flow(chat_id, user_id, text, state):
             conn = db()
             cur = conn.execute(
                 """INSERT INTO vacancies(employer_id,company,city,title,salary,description,status,created_at)
-                   VALUES(?,?,?,?,?,?,'published',?)""",
+                   VALUES(?,?,?,?,?,?,'published',?) RETURNING id""",
                 (user_id, payload["company"], payload["city"], payload["title"], payload["salary"], payload["description"], int(time.time())),
             )
-            vacancy_id = cur.lastrowid
+            vacancy_id = cur.fetchone()["id"]
             conn.commit()
             conn.close()
             send(chat_id, f"Вакансия опубликована. Её номер: #{vacancy_id}.", MAIN_MENU)
@@ -270,7 +312,7 @@ def webhook():
                     conn.execute("INSERT INTO applications(vacancy_id,candidate_id,created_at) VALUES(?,?,?)", (vacancy["id"], user_id, int(time.time())))
                     conn.commit()
                     send(chat_id, "Отклик принят. Работодатель сможет увидеть его в следующем обновлении кабинета.", MAIN_MENU)
-                except sqlite3.IntegrityError:
+                except (sqlite3.IntegrityError, psycopg2.IntegrityError):
                     send(chat_id, "Вы уже откликались на эту вакансию.", MAIN_MENU)
             conn.close()
     else:
