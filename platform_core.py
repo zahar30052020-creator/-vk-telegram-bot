@@ -991,8 +991,6 @@ def update_web_candidate_profile(user_id, display_name, city, salary_min, skills
                 raise ValueError("Выберите все профессии из предложенного списка.")
             positions.append(title)
     desired_position = positions[0] if positions else ""
-    if not positions and not open_to_any:
-        raise ValueError("Выберите хотя бы одну профессию или включите «Рассмотрю любую работу».")
     profession_area = (profession_area or "").strip() or candidate_profession_area(desired_position)
     specialization = (specialization or "").strip()[:250]
     if profession_area and profession_area not in CANDIDATE_PROFESSION_AREAS:
