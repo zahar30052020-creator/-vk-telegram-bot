@@ -129,7 +129,9 @@ def send(chat_id, text, markup=MAIN_MENU):
 def set_state(user_id, flow, step, payload):
     conn = db()
     conn.execute(
-        "INSERT OR REPLACE INTO user_state(user_id,flow,step,payload,updated_at) VALUES(?,?,?,?,?)",
+        """INSERT INTO user_state(user_id,flow,step,payload,updated_at) VALUES(?,?,?,?,?)
+           ON CONFLICT(user_id) DO UPDATE SET flow=excluded.flow,step=excluded.step,
+           payload=excluded.payload,updated_at=excluded.updated_at""",
         (user_id, flow, step, json.dumps(payload, ensure_ascii=False), int(time.time())),
     )
     conn.commit()
@@ -212,8 +214,11 @@ def handle_flow(chat_id, user_id, text, state):
         if text == "✅ Да, сохранить":
             conn = db()
             conn.execute(
-                """INSERT OR REPLACE INTO profiles(user_id,full_name,city,profession,experience,consent,created_at)
-                   VALUES(?,?,?,?,?,0,?)""",
+                """INSERT INTO profiles(user_id,full_name,city,profession,experience,consent,created_at)
+                   VALUES(?,?,?,?,?,0,?)
+                   ON CONFLICT(user_id) DO UPDATE SET full_name=excluded.full_name,
+                   city=excluded.city,profession=excluded.profession,experience=excluded.experience,
+                   consent=0,created_at=excluded.created_at""",
                 (user_id, payload["full_name"], payload["city"], payload["profession"], payload["experience"], int(time.time())),
             )
             conn.commit()
