@@ -94,7 +94,9 @@ def ai_tools():
         action = request.form.get("action", "generate")
         if action == "generate":
             description = _clean(request.form.get("description"), 2500)
-            if not description:
+            if request.form.get("ai_consent") != "yes":
+                error = "Чтобы отправить текст внешнему ИИ-провайдеру DeepSeek, отметьте согласие. Без согласия текст не передаётся."
+            elif not description:
                 error = "Добавьте описание — ИИ подготовит черновик."
             elif _rate_limited(request.remote_addr or "unknown"):
                 error = "Слишком много запросов. Подождите несколько минут."

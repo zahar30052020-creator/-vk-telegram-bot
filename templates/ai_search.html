@@ -14,7 +14,7 @@
 <div class="grid">
 <label>Город (необязательно)<input name="city" maxlength="100" value="{{ city }}" placeholder="Любой город"></label>
 {% if role=='candidate' %}<label>Зарплата от, ₽<input name="salary_from" type="number" min="0" value="{{ salary_from }}" placeholder="Не принципиально"></label>{% else %}<label>Занятость (необязательно)<input name="employment_type" maxlength="120" value="{{ employment_type }}" placeholder="Полная, сменная, удалённая"></label>{% endif %}
-</div><div class="ai-actions"><button type="submit">Подобрать варианты</button><span class="hint">Поиск не отправляет отклики и не раскрывает контакты.</span></div></form>
+</div><label style="display:flex;gap:9px;align-items:flex-start;font-weight:400"><input type="checkbox" name="ai_consent" value="yes" style="width:auto;margin-top:3px">Разрешаю передать текст запроса внешнему ИИ-провайдеру DeepSeek для обработки. Если не отмечать, поиск выполнится без ИИ. Не указывайте паспортные, банковские и другие лишние персональные данные.</label><div class="ai-actions"><button type="submit">Подобрать варианты</button><span class="hint">Поиск не отправляет отклики и не раскрывает контакты.</span></div></form>
 {% if error %}<p class="ai-error">{{ error }}</p>{% endif %}
 {% if notice %}<p class="ai-note">{{ notice }}</p>{% endif %}
 {% if results %}
