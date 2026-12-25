@@ -1372,3 +1372,38 @@ def search_visible_candidates(employer_channel_user_id, city="", limit=20):
                 (max(1, min(int(limit), 30)),),
             ).fetchall()
     return [dict(row) for row in rows]
+
+
+def search_web_visible_candidates(user_id, city="", query="", employment_type="", limit=30):
+    """Search only candidates who explicitly made their profiles visible to verified employers."""
+    limit = max(1, min(int(limit), 50))
+    with connect() as conn:
+        employer = conn.execute(
+            """SELECT verification_status FROM employer_profiles
+               WHERE user_id=?""",
+            (int(user_id),),
+        ).fetchone()
+        if not employer or employer["verification_status"] != "verified":
+            raise ValueError("Поиск анкет доступен только подтверждённым работодателям.")
+        clauses = ["cp.visibility='employers'"]
+        params = []
+        if city:
+            clauses.append("LOWER(cp.city) LIKE LOWER(?)")
+            params.append(f"%{city.strip()[:100]}%")
+        if query:
+            clauses.append("(LOWER(cp.skills_text) LIKE LOWER(?) OR LOWER(cp.experience_text) LIKE LOWER(?) OR LOWER(cp.display_name) LIKE LOWER(?))")
+            term = f"%{query.strip()[:100]}%"
+            params.extend([term, term, term])
+        if employment_type:
+            clauses.append("LOWER(cp.employment_type) LIKE LOWER(?)")
+            params.append(f"%{employment_type.strip()[:120]}%")
+        sql = (
+            "SELECT cp.display_name, cp.city, cp.desired_salary_min, cp.employment_type, "
+            "cp.skills_text, cp.experience_text, cp.updated_at "
+            "FROM candidate_profiles cp JOIN platform_users u ON u.id=cp.user_id "
+            "WHERE " + " AND ".join(clauses) +
+            " ORDER BY cp.updated_at DESC LIMIT ?"
+        )
+        params.append(limit)
+        rows = conn.execute(sql, tuple(params)).fetchall()
+    return [dict(row) for row in rows]

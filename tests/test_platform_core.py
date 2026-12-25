@@ -223,6 +223,32 @@ class PlatformCoreTests(unittest.TestCase):
         platform_core.withdraw_web_application(account["user_id"], application_id)
         self.assertEqual(platform_core.web_candidate_dashboard(account["user_id"])["applications"][0]["status"], "withdrawn")
 
+
+    def test_web_employer_can_search_only_opted_in_candidate_profiles(self):
+        candidate = platform_core.create_web_account(
+            "visible-candidate@example.com", "StrongPassword123", "candidate",
+            display_name="Мария", city="Саранск"
+        )
+        platform_core.update_web_candidate_profile(
+            candidate["user_id"], "Мария", "Саранск", 50000,
+            "Кассир, продажи", "3 года в рознице", "employers", "Полная занятость"
+        )
+        employer = platform_core.create_web_account(
+            "search-employer@example.com", "StrongPassword123", "employer",
+            company_name="ООО Поиск", contact_name="Ирина"
+        )
+        with self.assertRaises(ValueError):
+            platform_core.search_web_visible_candidates(employer["user_id"], city="Саранск")
+        employer_id = platform_core.web_employer_dashboard(employer["user_id"])["employer"]["id"]
+        platform_core.verify_employer(999, employer_id)
+        found = platform_core.search_web_visible_candidates(
+            employer["user_id"], city="Саранск", query="кассир", employment_type="полная"
+        )
+        self.assertEqual(len(found), 1)
+        self.assertEqual(found[0]["display_name"], "Мария")
+        self.assertNotIn("email", found[0])
+        self.assertNotIn("user_id", found[0])
+
     def test_web_employer_requires_verification_and_admin_can_verify(self):
         account = platform_core.create_web_account(
             "company@example.com", "StrongPassword123", "employer",

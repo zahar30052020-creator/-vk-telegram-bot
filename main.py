@@ -1113,9 +1113,24 @@ def web_employer_portal():
         except (ValueError, TypeError) as exc:
             error = str(exc) or "Проверьте введённые данные."
     data = web_employer_dashboard(account["user_id"])
+    candidate_city = request.args.get("candidate_city", "").strip()[:100]
+    candidate_query = request.args.get("candidate_q", "").strip()[:100]
+    candidate_employment = request.args.get("candidate_employment", "").strip()[:120]
+    candidates = []
+    candidate_search_error = ""
+    if data["employer"] and data["employer"]["verification_status"] == "verified":
+        try:
+            candidates = search_web_visible_candidates(
+                account["user_id"], candidate_city, candidate_query, candidate_employment
+            )
+        except ValueError as exc:
+            candidate_search_error = str(exc)
     return render_template(
         "employer.html", account=account, data=data, error=error,
-        notice=notice, csrf_token=csrf_token(), status_text=status_text
+        notice=notice, csrf_token=csrf_token(), status_text=status_text,
+        candidates=candidates, candidate_city=candidate_city,
+        candidate_query=candidate_query, candidate_employment=candidate_employment,
+        candidate_search_error=candidate_search_error
     )
 
 
