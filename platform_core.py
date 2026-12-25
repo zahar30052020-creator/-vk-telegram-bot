@@ -544,6 +544,40 @@ def web_employer_dashboard(user_id):
             "applications": [dict(row) for row in applications]}
 
 
+def web_update_vacancy_status(user_id, vacancy_id, action):
+    if action not in {"pause", "close", "reopen"}:
+        raise ValueError("Недопустимое действие с вакансией.")
+    with connect() as conn:
+        row = conn.execute(
+            """SELECT v.status, e.verification_status
+               FROM vacancies v JOIN employer_profiles e ON e.id=v.employer_id
+               WHERE v.id=? AND e.user_id=?""",
+            (int(vacancy_id), int(user_id)),
+        ).fetchone()
+        if not row:
+            raise ValueError("Вакансия не найдена в вашем кабинете.")
+        if row["verification_status"] != "verified":
+            raise ValueError("Управление публикацией доступно после проверки компании.")
+        current = row["status"]
+        if action == "pause":
+            if current != "active":
+                raise ValueError("Приостановить можно только опубликованную вакансию.")
+            new_status = "paused"
+        elif action == "close":
+            if current not in {"active", "paused"}:
+                raise ValueError("Закрыть можно опубликованную или приостановленную вакансию.")
+            new_status = "closed"
+        else:
+            if current not in {"paused", "closed"}:
+                raise ValueError("Повторно отправить можно приостановленную или закрытую вакансию.")
+            new_status = "pending"
+        conn.execute(
+            "UPDATE vacancies SET status=?, updated_at=CURRENT_TIMESTAMP WHERE id=?",
+            (new_status, int(vacancy_id)),
+        )
+    return new_status
+
+
 def web_update_application_status(user_id, application_id, status):
     if status not in {"viewed", "interview", "rejected", "hired"}:
         raise ValueError("Недопустимый статус.")
