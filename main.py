@@ -29,7 +29,7 @@ from platform_core import (platform_bp, init_platform_db, list_active_vacancies,
     create_web_account, authenticate_web_account, web_account,
     update_web_candidate_profile, apply_web_user, toggle_saved_vacancy,
     web_candidate_dashboard, create_web_vacancy, web_employer_dashboard,
-    web_update_application_status, get_active_vacancy)
+    web_update_application_status, get_active_vacancy, withdraw_web_application)
 
 app = Flask(__name__)
 app.register_blueprint(platform_bp)
@@ -930,6 +930,9 @@ def web_candidate_portal():
             elif action == "favorite":
                 saved = toggle_saved_vacancy(account["user_id"], int(request.form.get("vacancy_id", "0")))
                 notice = "Вакансия добавлена в избранное." if saved else "Вакансия удалена из избранного."
+            elif action == "withdraw":
+                withdraw_web_application(account["user_id"], int(request.form.get("application_id", "0")))
+                notice = "Отклик отозван."
         except (ValueError, TypeError) as exc:
             error = str(exc) or "Проверьте введённые данные."
     data = web_candidate_dashboard(account["user_id"])
