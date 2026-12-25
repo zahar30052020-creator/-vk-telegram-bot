@@ -16,6 +16,7 @@ from html.parser import HTMLParser
 from urllib.parse import urlencode, urlparse, parse_qs, unquote
 
 from ai_assistant import ask_assistant, AssistantUnavailable
+from ai_web import ai_web_bp
 
 from platform_core import (platform_bp, init_platform_db, list_active_vacancies,
     save_candidate, save_employer, create_vacancy, apply_to_vacancy,
@@ -35,6 +36,7 @@ from platform_core import (platform_bp, init_platform_db, list_active_vacancies,
 
 app = Flask(__name__)
 app.register_blueprint(platform_bp)
+app.register_blueprint(ai_web_bp)
 init_platform_db()
 app.secret_key = os.environ.get("APP_SECRET", secrets.token_hex(32))
 app.config.update(
