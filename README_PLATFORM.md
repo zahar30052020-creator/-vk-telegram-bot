@@ -48,7 +48,13 @@ Configure these environment variables in the hosting service:
 - APP_SECRET — long random secret; do not rely on the generated fallback when
   running multiple workers or using VK OAuth.
 - ADMIN_TELEGRAM_IDS — comma-separated Telegram numeric user IDs authorized
-  to moderate and verify employers.
+  to moderate and verify employers. Obtain your ID with /myid.
+- TELEGRAM_WEBHOOK_SECRET — random 1–256 character secret using only letters,
+  digits, underscores or hyphens. Admin commands are disabled without a valid
+  Telegram webhook secret header.
+- WEBHOOK_PUBLIC_URL — public base URL of the deployed service, e.g.
+  https://vk-telegram-bot-r7cg.onrender.com. When both webhook variables and
+  BOT_TOKEN are present, the app registers the Telegram webhook on startup.
 - PLATFORM_DB_PATH — path on a persistent disk, e.g. /var/data/platform.db.
 - DB_PATH — existing persistent path for the legacy VK finder database.
 
