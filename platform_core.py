@@ -20,6 +20,164 @@ from flask import Blueprint, jsonify, request
 
 platform_bp = Blueprint("platform", __name__, url_prefix="/platform")
 
+CANDIDATE_PROFESSIONS = (
+    "Администратор",
+    "Администратор офиса",
+    "Офис-менеджер",
+    "Секретарь",
+    "Помощник руководителя",
+    "Делопроизводитель",
+    "Оператор ПК",
+    "Оператор call-центра",
+    "Специалист службы поддержки",
+    "Оператор контактного центра",
+    "HR-специалист",
+    "Рекрутер",
+    "Менеджер по персоналу",
+    "Бухгалтер",
+    "Главный бухгалтер",
+    "Экономист",
+    "Финансовый аналитик",
+    "Кассир-бухгалтер",
+    "Юрист",
+    "Юрисконсульт",
+    "Менеджер по продажам",
+    "Менеджер по работе с клиентами",
+    "Менеджер по закупкам",
+    "Менеджер проектов",
+    "Продуктовый менеджер",
+    "Менеджер маркетплейсов",
+    "Менеджер по логистике",
+    "Логист",
+    "Диспетчер",
+    "Специалист по тендерам",
+    "Маркетолог",
+    "Интернет-маркетолог",
+    "SMM-специалист",
+    "Контент-менеджер",
+    "Копирайтер",
+    "Графический дизайнер",
+    "UX/UI-дизайнер",
+    "Веб-дизайнер",
+    "Аналитик данных",
+    "Бизнес-аналитик",
+    "Программист",
+    "Frontend-разработчик",
+    "Backend-разработчик",
+    "Тестировщик ПО",
+    "Системный администратор",
+    "IT-специалист",
+    "Специалист технической поддержки",
+    "Инженер-программист",
+    "Врач-терапевт",
+    "Врач общей практики",
+    "Врач-стоматолог",
+    "Медицинская сестра",
+    "Фельдшер",
+    "Фармацевт",
+    "Провизор",
+    "Санитар",
+    "Лаборант",
+    "Массажист",
+    "Учитель",
+    "Воспитатель",
+    "Преподаватель",
+    "Педагог дополнительного образования",
+    "Методист",
+    "Репетитор",
+    "Водитель",
+    "Водитель категории B",
+    "Водитель категории C",
+    "Водитель категории D",
+    "Водитель категории E",
+    "Водитель-экспедитор",
+    "Водитель такси",
+    "Курьер",
+    "Кладовщик",
+    "Комплектовщик заказов",
+    "Грузчик",
+    "Электрик",
+    "Электромонтажник",
+    "Сварщик",
+    "Слесарь",
+    "Токарь",
+    "Фрезеровщик",
+    "Инженер",
+    "Инженер-механик",
+    "Инженер-строитель",
+    "Мастер участка",
+    "Прораб",
+    "Строитель",
+    "Монтажник",
+    "Штукатур",
+    "Маляр",
+    "Плиточник",
+    "Охранник",
+    "Контролёр",
+    "Специалист по безопасности",
+    "Военнослужащий",
+    "Специалист силовых структур",
+    "Продавец-консультант",
+    "Продавец продуктов",
+    "Кассир",
+    "Товаровед",
+    "Мерчендайзер",
+    "Повар",
+    "Повар-универсал",
+    "Пекарь",
+    "Кондитер",
+    "Официант",
+    "Бариста",
+    "Администратор ресторана",
+    "Администратор гостиницы",
+    "Горничная",
+    "Уборщик помещений",
+    "Няня",
+    "Домработница",
+    "Парикмахер",
+    "Мастер маникюра",
+    "Косметолог",
+    "Тренер",
+    "Фитнес-инструктор",
+    "Агроном",
+    "Ветеринарный врач",
+    "Работник сельского хозяйства",
+    "Рабочий на производство",
+    "Оператор производственной линии",
+    "Сборщик",
+    "Упаковщик",
+    "Разнорабочий",
+    "Начинающий специалист",
+    "Не определился с профессией",
+)
+
+
+def search_candidate_professions(query="", limit=12):
+    """Return selectable profession titles plus real titles used by active vacancies."""
+    query = (query or "").strip()[:80]
+    limit = max(1, min(int(limit), 20))
+    needle = query.casefold()
+    curated = [title for title in CANDIDATE_PROFESSIONS if not needle or needle in title.casefold()]
+    live_titles = []
+    if len(query) >= 2:
+        with connect() as conn:
+            rows = conn.execute(
+                "SELECT DISTINCT title FROM vacancies WHERE status='active' AND LOWER(title) LIKE LOWER(?) ORDER BY title LIMIT ?",
+                (f"%{query}%", limit),
+            ).fetchall()
+        live_titles = [str(row["title"]) for row in rows if row["title"]]
+    combined = []
+    seen = set()
+    for title in curated + live_titles:
+        key = title.casefold()
+        if key not in seen:
+            seen.add(key)
+            combined.append(title)
+        if len(combined) >= limit:
+            break
+    return combined
+
+
 CANDIDATE_PROFESSION_AREAS = (
     "Автомобильный бизнес",
     "Административный персонал",
@@ -481,7 +639,7 @@ def _password_digest(password, salt=None):
     return salt + "$" + digest
 
 
-def create_web_account(email, password, role, display_name="", city="", company_name="", contact_name=""):
+def create_web_account(email, password, role, display_name="", city="", company_name="", contact_name="", desired_position=""):
     email = (email or "").strip().lower()
     if not re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", email) or len(email) > 254:
         raise ValueError("Введите корректный адрес электронной почты.")
@@ -489,6 +647,9 @@ def create_web_account(email, password, role, display_name="", city="", company_
         raise ValueError("Пароль должен содержать от 10 до 128 символов.")
     if role not in {"candidate", "employer"}:
         raise ValueError("Выберите тип аккаунта.")
+    desired_position = (desired_position or "").strip()
+    if role == "candidate" and desired_position not in CANDIDATE_PROFESSIONS:
+        raise ValueError("Выберите профессию из предложенного списка.")
     user = get_or_create_user("web", email, role)
     with connect() as conn:
         exists = conn.execute("SELECT user_id FROM web_accounts WHERE user_id=?", (user["id"],)).fetchone()
@@ -500,6 +661,13 @@ def create_web_account(email, password, role, display_name="", city="", company_
                    VALUES (?, ?, ?, 'private')
                    ON CONFLICT(user_id) DO NOTHING""",
                 (user["id"], (display_name or "")[:120], (city or "")[:120]),
+            )
+            conn.execute(
+                """INSERT INTO candidate_resume_details(user_id, desired_position, updated_at)
+                   VALUES (?, ?, CURRENT_TIMESTAMP)
+                   ON CONFLICT(user_id) DO UPDATE SET desired_position=excluded.desired_position,
+                     updated_at=CURRENT_TIMESTAMP""",
+                (user["id"], desired_position),
             )
         else:
             if not (company_name or "").strip():
@@ -581,6 +749,8 @@ def update_web_candidate_profile(user_id, display_name, city, salary_min, skills
     if salary_min is not None and (int(salary_min) < 0 or int(salary_min) > 100000000):
         raise ValueError("Проверьте желаемую зарплату.")
     desired_position = (desired_position or "").strip()[:180]
+    if desired_position and desired_position not in CANDIDATE_PROFESSIONS:
+        raise ValueError("Выберите профессию из предложенного списка.")
     profession_area = (profession_area or "").strip()
     specialization = (specialization or "").strip()[:250]
     if profession_area and profession_area not in CANDIDATE_PROFESSION_AREAS:
