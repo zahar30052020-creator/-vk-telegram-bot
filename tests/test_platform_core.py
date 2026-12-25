@@ -262,6 +262,36 @@ class PlatformCoreTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             platform_core.send_application_message(outsider["user_id"], application_id, "Чужой чат")
 
+    def test_employer_can_pause_close_and_reopen_own_vacancy(self):
+        account = platform_core.create_web_account(
+            "vacancy-owner@example.com", "StrongPassword123", "employer",
+            company_name="Работодатель"
+        )
+        employer_id = platform_core.web_employer_dashboard(account["user_id"])["employer"]["id"]
+        platform_core.verify_employer(999, employer_id)
+        vacancy_id = platform_core.create_web_vacancy(
+            account["user_id"], "Сборщик", "Саранск", "Работа на производстве"
+        )
+        platform_core.moderate_vacancy(999, vacancy_id, "active")
+        self.assertEqual(platform_core.web_update_vacancy_status(
+            account["user_id"], vacancy_id, "pause"
+        ), "paused")
+        self.assertEqual(platform_core.web_update_vacancy_status(
+            account["user_id"], vacancy_id, "reopen"
+        ), "pending")
+        platform_core.moderate_vacancy(999, vacancy_id, "active")
+        self.assertEqual(platform_core.web_update_vacancy_status(
+            account["user_id"], vacancy_id, "close"
+        ), "closed")
+        with self.assertRaises(ValueError):
+            platform_core.web_update_vacancy_status(account["user_id"], vacancy_id, "pause")
+        outsider = platform_core.create_web_account(
+            "other-company@example.com", "StrongPassword123", "employer",
+            company_name="Другая компания"
+        )
+        with self.assertRaises(ValueError):
+            platform_core.web_update_vacancy_status(outsider["user_id"], vacancy_id, "close")
+
     def test_limit_is_bounded(self):
         self.assertEqual(platform_core.list_active_vacancies(limit=500), [])
 
