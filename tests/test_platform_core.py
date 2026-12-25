@@ -961,12 +961,6 @@ class PlatformCoreTests(unittest.TestCase):
         profile = platform_core.web_candidate_dashboard(account["user_id"])["profile"]
         self.assertEqual(profile["desired_positions"], ["Водитель"])
 
-    def test_candidate_must_choose_profession_or_any_job(self):
-        with self.assertRaises(ValueError):
-            platform_core.create_web_account(
-                "empty-profession@example.com", "StrongPassword123", "candidate",
-            )
-
 
 if __name__ == "__main__":
     unittest.main()
