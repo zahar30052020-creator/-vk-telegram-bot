@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="description" content="Отзывы сотрудников и кандидатов о работодателе {{ data.employer.company_name|e }}. Условия работы, собеседования и ответы компании.">
+<title>{{ data.employer.company_name|e }} — отзывы о работодателе | Работа рядом</title>
+<link rel="stylesheet" href="/static/portal.css">
+<style>
+.company-rating{display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin:14px 0}
+.company-rating strong{font-size:38px;letter-spacing:-1px;color:#D92D20}
+.review-card{border:1px solid #e8ebf0;border-radius:14px;padding:16px;margin:12px 0;background:#fff}
+.review-card h3{margin:0 0 7px;font-size:15px}
+.review-stars{color:#D92D20;letter-spacing:2px;font-size:17px}
+.review-columns{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.review-columns>div{background:#f7f8fc;border-radius:10px;padding:12px;font-size:13px;line-height:1.55}
+.review-response{margin-top:12px;padding:13px;border-left:3px solid #D92D20;background:#fff7f6;border-radius:8px}
+.review-form{display:grid;gap:13px}
+.review-form .muted{margin:0}
+@media(max-width:600px){.review-columns{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<header><a href="/">Работа рядом</a><nav>{% if account %}<a href="/account">Мой кабинет</a>{% else %}<a href="/signin">Войти</a>{% endif %}</nav></header>
+<main class="narrow">
+<p><a href="/">← К вакансиям</a></p>
+<section class="card">
+<span class="muted">ПРОФИЛЬ РАБОТОДАТЕЛЯ</span>
+<h1>{{ data.employer.company_name }}</h1>
+<p class="muted">Компания прошла проверку платформы.</p>
+<div class="company-rating">
+<strong>{{ '%.1f'|format(data.average_rating) if data.review_count else '—' }}</strong>
+<div><div class="review-stars">{% for n in range(1,6) %}{{ '★' if n <= data.average_rating|round(0,'common')|int else '☆' }}{% endfor %}</div>
+<b>{{ data.review_count }} {{ 'отзывов' if data.review_count not in [1] else 'отзыв' }}</b>
+<p class="muted">{{ data.recommend_count }} рекомендаций работодателя</p></div>
+</div>
+</section>
+<section class="card">
+<h2>Вакансии компании</h2>
+{% for vacancy in data.vacancies %}
+<article><b><a href="/vacancy/{{ vacancy.id }}">{{ vacancy.title }}</a></b><p>{{ vacancy.city }} · {% if vacancy.salary_min %}от {{ vacancy.salary_min }}{% endif %}{% if vacancy.salary_max %} до {{ vacancy.salary_max }}{% endif %} ₽</p></article>
+{% else %}<p class="muted">Сейчас нет активных вакансий.</p>{% endfor %}
+</section>
+<section class="card">
+<h2>Отзывы сотрудников и кандидатов</h2>
+<p class="muted">Автор не отображается публично. Отзывы проходят модерацию. Отрицательная оценка сама по себе не является причиной отказа в публикации.</p>
+{% for review in data.reviews %}
+<article class="review-card">
+<h3>{{ 'Опыт работы' if review.review_type=='work' else 'Собеседование' }} · {{ review.job_title or 'Должность не указана' }}</h3>
+<div class="review-stars">{{ '★' * review.rating }}{{ '☆' * (5-review.rating) }} <b>{{ review.rating }}/5</b></div>
+<p class="muted">{% if review.review_type=='work' %}Период работы: {{ review.employment_period }} · {% endif %}{{ review.created_at[:10] }}</p>
+<p>{{ review.body }}</p>
+<div class="review-columns"><div><b>Плюсы</b><p>{{ review.pros }}</p></div><div><b>Минусы</b><p>{{ review.cons or 'Автор не указал' }}</p></div></div>
+<p><b>Рекомендует компанию:</b> {{ 'Да' if review.recommend else 'Нет' }}</p>
+{% if review.employer_response %}<div class="review-response"><b>Ответ компании</b><p>{{ review.employer_response }}</p></div>{% endif %}
+</article>
+{% else %}<p class="muted">Пока нет опубликованных отзывов. Вы можете поделиться своим опытом.</p>{% endfor %}
+</section>
+{% if account and account.role=='candidate' %}
+<section class="card">
+<h2>Оставить отзыв</h2>
+{% if error %}<p class="error">{{ error }}</p>{% endif %}{% if notice %}<p class="success">{{ notice }}</p>{% endif %}
+<form method="post" class="review-form">
+<input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+<label>О чём отзыв<select name="review_type" required><option value="work">О работе в компании</option><option value="interview">О собеседовании</option></select></label>
+<label>Ваша должность<input name="job_title" maxlength="160" placeholder="Например, менеджер по продажам"></label>
+<label>Период работы (для отзыва о работе)<input name="employment_period" maxlength="100" placeholder="Например, январь 2024 — март 2025"></label>
+<label>Общая оценка<select name="rating" required><option value="">Выберите оценку</option><option value="5">5 — Отлично</option><option value="4">4 — Хорошо</option><option value="3">3 — Нормально</option><option value="2">2 — Плохо</option><option value="1">1 — Очень плохо</option></select></label>
+<label>Плюсы<textarea name="pros" minlength="15" maxlength="2000" required placeholder="Что было хорошего? Не менее 15 символов."></textarea></label>
+<label>Минусы<textarea name="cons" maxlength="2000" placeholder="Что можно улучшить?"></textarea></label>
+<label>Подробный отзыв<textarea name="body" minlength="30" maxlength="4000" required placeholder="Опишите условия, атмосферу, организацию работы или собеседования. Не указывайте персональные данные."></textarea></label>
+<label><span><input type="checkbox" name="recommend" value="yes" style="width:auto"> Рекомендую этого работодателя</span></label>
+<p class="muted">Публично отзыв будет анонимным. Ваш аккаунт используется только для защиты от повторных и фиктивных публикаций. Не указывайте ФИО сотрудников, телефоны, адреса и другие персональные данные.</p>
+<button>Отправить на модерацию</button>
+</form>
+</section>
+{% elif not account %}
+<section class="card"><h2>Работали здесь или проходили собеседование?</h2><p>Войдите как соискатель, чтобы оставить анонимный отзыв.</p><a class="button" href="/signin?next=/company/{{ data.employer.id }}">Войти и написать отзыв</a></section>
+{% endif %}
+</main>
+</body></html>
