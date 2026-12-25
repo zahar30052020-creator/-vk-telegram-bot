@@ -939,9 +939,23 @@ def web_candidate_portal():
         except (ValueError, TypeError) as exc:
             error = str(exc) or "Проверьте введённые данные."
     data = web_candidate_dashboard(account["user_id"])
+    profile = data.get("profile") or {}
+    completion_fields = [
+        ("Имя", profile.get("display_name")),
+        ("Город", profile.get("city")),
+        ("Желаемая зарплата", profile.get("desired_salary_min")),
+        ("Занятость и график", profile.get("employment_type")),
+        ("Навыки", profile.get("skills_text")),
+        ("Опыт", profile.get("experience_text")),
+    ]
+    completed_count = sum(1 for _, value in completion_fields if value not in (None, ""))
+    profile_progress = round(completed_count * 100 / len(completion_fields))
+    profile_missing = [label for label, value in completion_fields if value in (None, "")]
     return render_template(
         "candidate.html", account=account, data=data, error=error,
-        notice=notice, csrf_token=csrf_token(), status_text=status_text
+        notice=notice, csrf_token=csrf_token(), status_text=status_text,
+        profile_progress=profile_progress, profile_completed=completed_count,
+        profile_total=len(completion_fields), profile_missing=profile_missing
     )
 
 
