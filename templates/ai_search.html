@@ -1,11 +1,11 @@
 <!doctype html>
 <html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#D92D20"><title>Умный поиск работы и сотрудников</title>
-<link rel="stylesheet" href="/static/portal.css?v=20261225-profession-white-6">
+<link rel="stylesheet" href="/static/portal.css?v=20261226-jobbi-red-1">
 <style>
 .ai-wrap{max-width:980px;margin:34px auto;padding:0 18px}.ai-intro{margin:18px 0 24px}.ai-intro p,.hint{color:#667085;line-height:1.6}.ai-form,.ai-result{background:#fff;border:1px solid #e4e9f2;border-radius:18px;padding:22px;margin:14px 0}.ai-form label{display:block;font-weight:650;margin:12px 0}.ai-form input,.ai-form textarea,.ai-form select{display:block;width:100%;margin-top:7px;padding:12px;border:1px solid #dfe4ec;border-radius:10px;font:inherit}.ai-form textarea{min-height:110px;resize:vertical}.ai-actions{display:flex;gap:10px;flex-wrap:wrap;align-items:center}.ai-actions button{background:#D92D20;color:#fff;border:0;border-radius:10px;padding:12px 18px;font-weight:750;cursor:pointer}.ai-note{padding:12px 14px;background:#fff8e8;border-radius:10px;color:#7a5413;line-height:1.5}.ai-error{padding:12px 14px;background:#fff0ef;border-radius:10px;color:#a21c15}.ai-result h3{margin:0 0 8px}.ai-result p{color:#667085;line-height:1.5}.ai-result a{color:#B42318;font-weight:700}.ai-tag{font-size:12px;color:#667085}.ai-tabs{display:flex;gap:8px;flex-wrap:wrap}.ai-tabs a{padding:9px 13px;border-radius:10px;background:#f2f4f7}.ai-tabs a.active{background:#FCE8E6;color:#B42318;font-weight:750}
 </style></head><body>
-<header><a href="/">Работа рядом</a><nav><a href="/">Каталог вакансий</a>{% if account %}<a href="/account">Мой кабинет</a>{% else %}<a href="/signin">Войти</a>{% endif %}</nav></header>
+<header><a class="brand-link" href="/"><img class="brand-mark" src="/static/brand-mark.svg" alt="">Джоби</a><nav><a href="/">Каталог вакансий</a>{% if account %}<a href="/account">Мой кабинет</a>{% else %}<a href="/signin">Войти</a>{% endif %}</nav></header>
 <main class="ai-wrap"><a href="/">← На главную</a>
 <div class="ai-intro"><h1>Умный поиск</h1><p>Опишите задачу обычными словами. Если ИИ подключён, он преобразует запрос в фильтры. Результаты берутся из реальных вакансий и анкет платформы.</p></div>
 <div class="ai-tabs"><a class="{{ 'active' if role=='candidate' else '' }}" href="/ai-search?role=candidate">Ищу работу</a><a class="{{ 'active' if role=='employer' else '' }}" href="/ai-search?role=employer">Ищу сотрудника</a></div>

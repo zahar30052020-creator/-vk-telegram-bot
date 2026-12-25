@@ -2,7 +2,7 @@
 <html lang="ru">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Моё резюме — Работа рядом</title>
+<title>Моё резюме — Джоби</title>
 <style>
 @page{size:A4;margin:16mm 17mm}
 *{box-sizing:border-box}
@@ -43,6 +43,6 @@ h1{font-size:32px;line-height:1.15;letter-spacing:-.7px;margin:10px 0 7px;color:
 <section class="section"><h2>Опыт работы</h2>{% if profile.experience_text %}<p>{{ profile.experience_text }}</p>{% else %}<p class="empty">Добавьте опыт работы в анкете, чтобы заполнить этот раздел.</p>{% endif %}</section>
 <section class="section"><h2>Ключевые навыки</h2>{% if profile.skills_text %}<div class="pills">{% for skill in profile.skills_text.replace(';', ',').replace('\n', ',').split(',') if skill.strip() %}<span class="pill">{{ skill.strip() }}</span>{% endfor %}</div>{% else %}<p class="empty">Добавьте профессиональные навыки в анкете.</p>{% endif %}</section>
 <section class="section"><h2>Профессиональная область</h2><p>{{ profile.profession_area or 'Не указана' }}</p></section>
-<div class="footer">Резюме сформировано пользователем на платформе «Работа рядом». Проверьте контактные данные и содержание перед отправкой работодателю.</div>
+<div class="footer">Резюме сформировано пользователем на платформе «Джоби». Проверьте контактные данные и содержание перед отправкой работодателю.</div>
 </main>
 </body></html>

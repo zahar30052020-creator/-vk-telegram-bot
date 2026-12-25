@@ -730,7 +730,7 @@ MAIN_MENU = {
     ],
     "resize_keyboard": True,
     "is_persistent": True,
-    "input_field_placeholder": "Работа рядом · выберите раздел"
+    "input_field_placeholder": "Джоби · выберите раздел"
 }
 
 
@@ -1672,7 +1672,7 @@ def webhook():
         return "ok", 200
 
     if command == "/site":
-        send(chat_id, "Откройте «Работа рядом»: https://vk-telegram-bot-r7cg.onrender.com", reply_markup=MAIN_MENU)
+        send(chat_id, "Откройте «Джоби»: https://vk-telegram-bot-r7cg.onrender.com", reply_markup=MAIN_MENU)
         return "ok", 200
 
     if command.startswith("/matches"):
@@ -1810,7 +1810,7 @@ def webhook():
     if command.startswith("/ai"):
         question = command[len("/ai"):].strip()
         if not question:
-            send(chat_id, "ИИ-помощник «Работа рядом»\n\nСОИСКАТЕЛЮ:\n/ai candidate Помоги составить резюме\n/ai candidate Подготовь к собеседованию\n\nРАБОТОДАТЕЛЮ:\n/ai employer Составь вакансию продавца с графиком 2/2\n/ai employer Подготовь вопросы для собеседования\n\nМожно также написать обычный вопрос после /ai. Не отправляйте паспортные и банковские данные.")
+            send(chat_id, "ИИ-помощник «Джоби»\n\nСОИСКАТЕЛЮ:\n/ai candidate Помоги составить резюме\n/ai candidate Подготовь к собеседованию\n\nРАБОТОДАТЕЛЮ:\n/ai employer Составь вакансию продавца с графиком 2/2\n/ai employer Подготовь вопросы для собеседования\n\nМожно также написать обычный вопрос после /ai. Не отправляйте паспортные и банковские данные.")
         else:
             try:
                 send(chat_id, "Готовлю ответ ИИ…")
@@ -1840,7 +1840,7 @@ def webhook():
                 send(chat_id, f"{item['title']}\n{item.get('city') or 'Регион не указан'}{salary}\nОткрыть вакансию и откликнуться: {detail_url}\nИли отправьте /apply {item['id']}")
 
     elif command.startswith("/platform"):
-        send(chat_id, "Платформа «Работа рядом» подключена.\nКаталог вакансий: /jobs\nПроверка сервиса: /platform/health")
+        send(chat_id, "Платформа «Джоби» подключена.\nКаталог вакансий: /jobs\nПроверка сервиса: /platform/health")
 
     elif command.startswith("/cabinet"):
         candidate = candidate_dashboard(user_id)
@@ -2040,7 +2040,7 @@ def webhook():
                 employer_user_id = reject_employer(user_id, int(parts[1]))
                 send(chat_id, "Заявка работодателя отклонена.")
                 if employer_user_id:
-                    send(employer_user_id, "Заявка работодателя на платформе «Работа рядом» отклонена. Если вы считаете это ошибкой, свяжитесь с поддержкой платформы.")
+                    send(employer_user_id, "Заявка работодателя на платформе «Джоби» отклонена. Если вы считаете это ошибкой, свяжитесь с поддержкой платформы.")
             except (ValueError, IndexError) as error:
                 send(chat_id, str(error) or "Формат: /rejectemployer ID")
 
@@ -2063,7 +2063,7 @@ def webhook():
                 employer_user_id = verify_employer(user_id, int(parts[1]))
                 send(chat_id, "Работодатель подтверждён.")
                 if employer_user_id:
-                    send(employer_user_id, "Ваша компания прошла проверку на платформе «Работа рядом». Теперь вы можете пользоваться функциями работодателя.")
+                    send(employer_user_id, "Ваша компания прошла проверку на платформе «Джоби». Теперь вы можете пользоваться функциями работодателя.")
             except (ValueError, IndexError) as error:
                 send(chat_id, str(error) or "Формат: /verify ID_работодателя")
 
@@ -2234,7 +2234,7 @@ def webhook():
     elif command.startswith("/start"):
         send(
             chat_id,
-            "Работа рядом — единая платформа вакансий и поиска работы.\n\n"
+            "Джоби — единая платформа вакансий и поиска работы.\n\n"
             "/ai вопрос — ИИ-помощник соискателям и работодателям\n"
             "/jobs [город] — посмотреть опубликованные вакансии\n"
             "/platform — информация о платформе\n"
@@ -2362,6 +2362,18 @@ def webhook():
     return "ok", 200
 
 
+def configure_telegram_profile():
+    """Set the public Telegram bot name to match the Jobbi brand."""
+    if not TOKEN:
+        return
+    try:
+        requests.post(f"{API}/setMyName", json={"name": "Джоби — работа и вакансии"}, timeout=15).raise_for_status()
+        requests.post(f"{API}/setMyDescription", json={"description": "Джоби — поиск работы, вакансий и сотрудников. Найдите подходящие предложения и отклики."}, timeout=15).raise_for_status()
+        requests.post(f"{API}/setMyShortDescription", json={"short_description": "Поиск работы и сотрудников"}, timeout=15).raise_for_status()
+    except Exception:
+        pass
+
+
 def configure_telegram_commands():
     if not TOKEN:
         return
@@ -2393,6 +2405,7 @@ def configure_telegram_commands():
         pass
 
 
+configure_telegram_profile()
 configure_telegram_commands()
 
 
