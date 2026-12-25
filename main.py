@@ -4,6 +4,8 @@ import base64
 import hashlib
 import secrets
 import sqlite3
+import csv
+import io
 import requests
 import threading
 import time
@@ -61,6 +63,15 @@ def db():
             id INTEGER PRIMARY KEY,
             access_token TEXT,
             refresh_token TEXT
+        )
+    """)
+
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS imported_groups (
+            url TEXT PRIMARY KEY,
+            name TEXT DEFAULT '',
+            source TEXT DEFAULT 'TargetHunter CSV',
+            imported_at INTEGER
         )
     """)
 
@@ -531,6 +542,86 @@ def search_worker(chat_id, terms):
         search_lock.release()
 
 
+
+def import_vk_csv(chat_id, file_id):
+    # Импортируем только публичные ссылки на сообщества; не публикуем и не рассылаем.
+    meta = requests.get(
+        f"{API}/getFile",
+        params={"file_id": file_id},
+        timeout=20
+    ).json()
+    if not meta.get("ok"):
+        send(chat_id, "Telegram не смог получить CSV-файл.")
+        return
+    file_path = meta["result"]["file_path"]
+    raw = requests.get(
+        f"https://api.telegram.org/file/bot{TOKEN}/{file_path}",
+        timeout=40
+    ).content
+    text_data = None
+    for encoding in ("utf-8-sig", "cp1251", "utf-8"):
+        try:
+            text_data = raw.decode(encoding)
+            break
+        except UnicodeDecodeError:
+            continue
+    if text_data is None:
+        send(chat_id, "Не удалось прочитать кодировку CSV.")
+        return
+
+    reader = csv.reader(io.StringIO(text_data, newline=""))
+    conn = db()
+    added = 0
+    scanned = 0
+    for row in reader:
+        for cell in row:
+            value = (cell or "").strip().strip('"')
+            if "vk.com/" not in value.lower():
+                continue
+            parsed = urlparse(value if value.startswith("http") else "https://" + value)
+            host = (parsed.netloc or "").lower()
+            if host not in ("vk.com", "www.vk.com", "m.vk.com"):
+                continue
+            path = parsed.path.strip("/")
+            if not path or path.startswith(("id", "photo", "video", "wall", "feed", "im", "join")):
+                continue
+            url = "https://vk.com/" + path
+            scanned += 1
+            name = next((x.strip() for x in row if x and "vk.com/" not in x.lower()), "")
+            cur = conn.execute(
+                "INSERT OR IGNORE INTO imported_groups(url, name, source, imported_at) VALUES (?, ?, ?, ?)",
+                (url, name[:250], "TargetHunter CSV", int(time.time()))
+            )
+            added += cur.rowcount
+    conn.commit()
+    total = conn.execute("SELECT COUNT(*) FROM imported_groups").fetchone()[0]
+    conn.close()
+    send(chat_id, f"Импорт завершён.\nСсылок VK в файле: {scanned}\nНовых уникальных ссылок: {added}\nВсего в каталоге: {total}\n\nДля выгрузки общего файла отправь /export.")
+
+def export_vk_csv(chat_id):
+    conn = db()
+    rows = conn.execute(
+        "SELECT name, url, source, imported_at FROM imported_groups ORDER BY name"
+    ).fetchall()
+    conn.close()
+    if not rows:
+        send(chat_id, "Каталог пока пуст. Сначала выгрузи CSV из TargetHunter и отправь его сюда.")
+        return
+    output = io.StringIO(newline="")
+    writer = csv.writer(output)
+    writer.writerow(["Название", "Ссылка VK", "Источник", "Дата импорта"])
+    for name, url, source, imported_at in rows:
+        writer.writerow([name, url, source, time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(imported_at or 0))])
+    payload = output.getvalue().encode("utf-8-sig")
+    response = requests.post(
+        f"{API}/sendDocument",
+        data={"chat_id": chat_id, "caption": f"Каталог VK: {len(rows)} уникальных ссылок"},
+        files={"document": ("vk_communities.csv", payload, "text/csv")},
+        timeout=60
+    )
+    if not response.ok:
+        send(chat_id, "Не удалось отправить CSV. Попробуй ещё раз.")
+
 def send(chat_id, text):
     try:
         requests.post(
@@ -634,6 +725,11 @@ def webhook():
     if not chat_id:
         return "ok", 200
 
+    document = message.get("document")
+    if document and (document.get("file_name", "").lower().endswith(".csv") or document.get("mime_type") == "text/csv"):
+        import_vk_csv(chat_id, document.get("file_id"))
+        return "ok", 200
+
     if command.startswith("/start"):
         send(
             chat_id,
@@ -651,6 +747,9 @@ def webhook():
             "Открой ссылку для подключения VK:\n"
             "https://vk-telegram-bot-r7cg.onrender.com/login"
         )
+
+    elif command.startswith("/export"):
+        export_vk_csv(chat_id)
 
     elif command.startswith("/search"):
         query = command[len("/search"):].strip()
