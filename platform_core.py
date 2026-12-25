@@ -1454,6 +1454,8 @@ def save_employer(channel_user_id, company_name, contact_name=""):
 
 
 def create_vacancy(channel_user_id, title, city, description, salary_min=None, salary_max=None):
+    if is_restricted_military_recruitment(title, description):
+        raise ValueError("Объявления о военной службе, СВО, ПВО, контрактном наборе и боевых должностях не принимаются к публикации.")
     user = get_or_create_user("telegram", channel_user_id, "employer")
     with connect() as conn:
         employer = conn.execute(
@@ -1497,6 +1499,14 @@ def apply_to_vacancy(channel_user_id, vacancy_id, message=""):
 def moderate_vacancy(admin_channel_user_id, vacancy_id, decision):
     if decision not in ("active", "rejected"):
         raise ValueError("Недопустимое решение модерации.")
+    if decision == "active":
+        with connect() as conn:
+            candidate = conn.execute(
+                "SELECT title, description FROM vacancies WHERE id=?",
+                (int(vacancy_id),),
+            ).fetchone()
+        if candidate and is_restricted_military_recruitment(candidate["title"], candidate["description"]):
+            raise ValueError("Эта вакансия содержит признаки военного набора и не может быть опубликована.")
     admin = get_or_create_user("telegram", admin_channel_user_id, "admin")
     if admin["role"] != "admin":
         with connect() as conn:
