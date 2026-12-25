@@ -172,6 +172,20 @@ class PlatformCoreTests(unittest.TestCase):
         self.assertEqual(dashboard["profile"]["visibility"], "private")
         self.assertEqual(dashboard["profile"]["display_name"], "Мария")
 
+
+    def test_web_candidate_can_save_employment_preferences(self):
+        account = platform_core.create_web_account(
+            "preferences@example.com", "StrongPassword123", "candidate",
+            display_name="Ольга", city="Саранск"
+        )
+        platform_core.update_web_candidate_profile(
+            account["user_id"], "Ольга", "Саранск", 55000,
+            "Продажи, касса", "2 года", "employers", "Частичная занятость, сменный график"
+        )
+        profile = platform_core.web_candidate_dashboard(account["user_id"])["profile"]
+        self.assertEqual(profile["employment_type"], "Частичная занятость, сменный график")
+        self.assertEqual(profile["visibility"], "employers")
+
     def test_web_login_locks_after_repeated_bad_passwords(self):
         platform_core.create_web_account(
             "locked@example.com", "StrongPassword123", "candidate"
