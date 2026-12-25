@@ -2,7 +2,7 @@
 <html lang="ru">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="description" content="Отзывы сотрудников и кандидатов о работодателе {{ data.employer.company_name|e }}. Условия работы, собеседования и ответы компании.">
+<meta name="description" content="Отзывы сотрудников и кандидатов о работодателе {{ data.employer.company_name|e }}. Условия работы, собеседования и ответы компании."><meta name="robots" content="{{ 'index,follow' if data.review_count or data.vacancies else 'noindex,follow' }}"><link rel="canonical" href="https://vk-telegram-bot-r7cg.onrender.com/company/{{ data.employer.id }}">
 <title>{{ data.employer.company_name|e }} — отзывы о работодателе | Работа рядом</title>
 <link rel="stylesheet" href="/static/portal.css">
 <style>
