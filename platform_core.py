@@ -70,6 +70,8 @@ def connect():
         return PostgresConnection(database_url)
     conn = sqlite3.connect(_db_path(), factory=ClosingConnection)
     conn.row_factory = sqlite3.Row
+    # SQLite LOWER() handles ASCII only; casefold gives correct Russian search matching.
+    conn.create_function("LOWER", 1, lambda value: str(value).casefold() if value is not None else None)
     conn.execute("PRAGMA foreign_keys = ON")
     return conn
 
