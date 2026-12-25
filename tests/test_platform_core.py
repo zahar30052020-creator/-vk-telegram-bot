@@ -203,9 +203,6 @@ class PlatformCoreTests(unittest.TestCase):
                 account["user_id"], "Кладовщик", "Саранск", "Работа на складе"
             )
         self.assertIsNone(platform_core.verify_employer(999, employer["id"]))
-        platform_core.create_web_vacancy(
-            account["user_id"], "Кладовщик", "Саранск", "Работа на складе"
-        ) if False else None
         self.assertEqual(
             platform_core.web_employer_dashboard(account["user_id"])["employer"]["verification_status"],
             "verified"
