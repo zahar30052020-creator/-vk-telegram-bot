@@ -1,7 +1,8 @@
-"""Initial recruiting-platform core for the existing Telegram bot.
+"""Recruiting platform core for the existing Telegram bot.
 
-The recruiting data store is separate from the legacy VK finder database.
-Set PLATFORM_DB_PATH to a persistent disk path in production.
+Candidate/employer writes are accepted only from a Telegram update handled by
+the bot. Public HTTP routes are read-only. Vacancies stay pending until an
+administrator approves them.
 """
 import os
 import sqlite3
@@ -97,21 +98,163 @@ def init_platform_db():
         """)
 
 
+def get_or_create_user(channel, channel_user_id, role="candidate"):
+    with connect() as conn:
+        conn.execute(
+            """INSERT OR IGNORE INTO platform_users(channel, channel_user_id, role)
+               VALUES (?, ?, ?)""",
+            (channel, str(channel_user_id), role),
+        )
+        return conn.execute(
+            "SELECT * FROM platform_users WHERE channel=? AND channel_user_id=?",
+            (channel, str(channel_user_id)),
+        ).fetchone()
+
+
+def save_candidate(channel_user_id, name, city, salary_min=None, skills="", experience=""):
+    user = get_or_create_user("telegram", channel_user_id, "candidate")
+    with connect() as conn:
+        conn.execute(
+            """INSERT INTO candidate_profiles
+               (user_id, display_name, city, desired_salary_min, skills_text, experience_text, visibility, updated_at)
+               VALUES (?, ?, ?, ?, ?, ?, 'private', CURRENT_TIMESTAMP)
+               ON CONFLICT(user_id) DO UPDATE SET
+                 display_name=excluded.display_name, city=excluded.city,
+                 desired_salary_min=excluded.desired_salary_min,
+                 skills_text=excluded.skills_text, experience_text=excluded.experience_text,
+                 updated_at=CURRENT_TIMESTAMP""",
+            (user["id"], name[:120], city[:120], salary_min, skills[:2000], experience[:2000]),
+        )
+    return user["id"]
+
+
+def save_employer(channel_user_id, company_name, contact_name=""):
+    user = get_or_create_user("telegram", channel_user_id, "employer")
+    with connect() as conn:
+        conn.execute(
+            """INSERT INTO employer_profiles(user_id, company_name, contact_name)
+               VALUES (?, ?, ?)
+               ON CONFLICT(user_id) DO UPDATE SET
+                 company_name=excluded.company_name, contact_name=excluded.contact_name""",
+            (user["id"], company_name[:180], contact_name[:120]),
+        )
+        return conn.execute(
+            "SELECT * FROM employer_profiles WHERE user_id=?", (user["id"],)
+        ).fetchone()["id"]
+
+
+def create_vacancy(channel_user_id, title, city, description, salary_min=None, salary_max=None):
+    user = get_or_create_user("telegram", channel_user_id, "employer")
+    with connect() as conn:
+        employer = conn.execute(
+            "SELECT * FROM employer_profiles WHERE user_id=?", (user["id"],)
+        ).fetchone()
+        if not employer:
+            raise ValueError("Сначала зарегистрируйте работодателя командой /employer.")
+        cur = conn.execute(
+            """INSERT INTO vacancies
+               (employer_id, title, city, description, salary_min, salary_max, status)
+               VALUES (?, ?, ?, ?, ?, ?, 'pending')""",
+            (employer["id"], title[:180], city[:120], description[:4000], salary_min, salary_max),
+        )
+        return cur.lastrowid
+
+
+def apply_to_vacancy(channel_user_id, vacancy_id, message=""):
+    user = get_or_create_user("telegram", channel_user_id, "candidate")
+    with connect() as conn:
+        candidate = conn.execute(
+            "SELECT 1 FROM candidate_profiles WHERE user_id=?", (user["id"],)
+        ).fetchone()
+        if not candidate:
+            raise ValueError("Сначала создайте анкету командой /candidate.")
+        vacancy = conn.execute(
+            "SELECT status FROM vacancies WHERE id=?", (vacancy_id,)
+        ).fetchone()
+        if not vacancy or vacancy["status"] != "active":
+            raise ValueError("Вакансия не найдена или уже недоступна.")
+        try:
+            cur = conn.execute(
+                """INSERT INTO applications(vacancy_id, candidate_user_id, message)
+                   VALUES (?, ?, ?)""",
+                (vacancy_id, user["id"], message[:1000]),
+            )
+        except sqlite3.IntegrityError:
+            raise ValueError("Вы уже откликались на эту вакансию.")
+        return cur.lastrowid
+
+
+def moderate_vacancy(admin_channel_user_id, vacancy_id, decision):
+    if decision not in ("active", "rejected"):
+        raise ValueError("Недопустимое решение модерации.")
+    admin = get_or_create_user("telegram", admin_channel_user_id, "admin")
+    if admin["role"] != "admin":
+        with connect() as conn:
+            conn.execute(
+                "UPDATE platform_users SET role='admin' WHERE id=?", (admin["id"],)
+            )
+    with connect() as conn:
+        row = conn.execute(
+            """SELECT v.id, e.verification_status
+               FROM vacancies v LEFT JOIN employer_profiles e ON e.id=v.employer_id
+               WHERE v.id=? AND v.status='pending'""",
+            (vacancy_id,),
+        ).fetchone()
+        if not row:
+            raise ValueError("Ожидающая вакансия не найдена.")
+        if decision == "active" and row["verification_status"] != "verified":
+            raise ValueError("Сначала подтвердите работодателя: /verify ID.")
+        conn.execute(
+            "UPDATE vacancies SET status=?, updated_at=CURRENT_TIMESTAMP WHERE id=?",
+            (decision, vacancy_id),
+        )
+        conn.execute(
+            """INSERT INTO moderation_events(actor_user_id, entity_type, entity_id, action)
+               VALUES (?, 'vacancy', ?, ?)""",
+            (admin["id"], vacancy_id, decision),
+        )
+
+
+def verify_employer(admin_channel_user_id, employer_id):
+    admin = get_or_create_user("telegram", admin_channel_user_id, "admin")
+    with connect() as conn:
+        conn.execute("UPDATE platform_users SET role='admin' WHERE id=?", (admin["id"],))
+        cur = conn.execute(
+            "UPDATE employer_profiles SET verification_status='verified' WHERE id=?",
+            (employer_id,),
+        )
+        if not cur.rowcount:
+            raise ValueError("Работодатель не найден.")
+        conn.execute(
+            """INSERT INTO moderation_events(actor_user_id, entity_type, entity_id, action)
+               VALUES (?, 'employer', ?, 'verified')""",
+            (admin["id"], employer_id),
+        )
+
+
+def moderation_queue():
+    with connect() as conn:
+        rows = conn.execute(
+            """SELECT v.id, v.title, v.city, e.company_name, e.verification_status
+               FROM vacancies v LEFT JOIN employer_profiles e ON e.id=v.employer_id
+               WHERE v.status='pending' ORDER BY v.created_at ASC LIMIT 50"""
+        ).fetchall()
+    return [dict(row) for row in rows]
+
+
 def list_active_vacancies(city="", limit=10):
     limit = max(1, min(int(limit), 50))
     with connect() as conn:
         if city:
             rows = conn.execute(
-                """SELECT id, title, city, salary_min, salary_max,
-                          employment_type, schedule, created_at
+                """SELECT id, title, city, salary_min, salary_max, description, created_at
                    FROM vacancies WHERE status='active' AND city LIKE ?
                    ORDER BY created_at DESC LIMIT ?""",
                 (f"%{city[:100]}%", limit),
             ).fetchall()
         else:
             rows = conn.execute(
-                """SELECT id, title, city, salary_min, salary_max,
-                          employment_type, schedule, created_at
+                """SELECT id, title, city, salary_min, salary_max, description, created_at
                    FROM vacancies WHERE status='active'
                    ORDER BY created_at DESC LIMIT ?""",
                 (limit,),
