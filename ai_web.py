@@ -223,8 +223,11 @@ def web_admin():
                 target_id = int(request.form.get("user_id", "0"))
                 if target_id == int(account["user_id"]):
                     raise ValueError("Нельзя заблокировать собственный аккаунт администратора.")
-                target = next((u for u in list_platform_users(100) if int(u["id"]) == target_id), None)
-                if target and target.get("email", "").lower() in {
+                with connect() as conn:
+                    target = conn.execute(
+                        "SELECT wa.email FROM web_accounts wa WHERE wa.user_id=?", (target_id,)
+                    ).fetchone()
+                if target and (target["email"] or "").lower() in {
                     x.strip().lower() for x in os.environ.get("ADMIN_WEB_EMAILS", "").split(",") if x.strip()
                 }:
                     raise ValueError("Нельзя заблокировать аккаунт из списка администраторов.")
