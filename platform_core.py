@@ -344,6 +344,24 @@ def toggle_saved_vacancy(user_id, vacancy_id):
         return True
 
 
+def withdraw_web_application(user_id, application_id):
+    with connect() as conn:
+        row = conn.execute(
+            """SELECT a.status FROM applications a
+               JOIN platform_users u ON u.id=a.candidate_user_id
+               WHERE a.id=? AND a.candidate_user_id=? AND u.channel='web'""",
+            (int(application_id), int(user_id)),
+        ).fetchone()
+        if not row:
+            raise ValueError("Отклик не найден.")
+        if row["status"] in {"rejected", "hired", "withdrawn"}:
+            raise ValueError("Этот отклик уже завершён.")
+        conn.execute(
+            "UPDATE applications SET status='withdrawn' WHERE id=? AND candidate_user_id=?",
+            (int(application_id), int(user_id)),
+        )
+
+
 def web_candidate_dashboard(user_id):
     with connect() as conn:
         profile = conn.execute(
