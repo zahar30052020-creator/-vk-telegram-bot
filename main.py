@@ -1122,7 +1122,7 @@ def webhook():
             send(chat_id, "Откликов пока нет. Они появятся здесь после откликов на ваши опубликованные вакансии.")
         else:
             for item in items:
-                send(chat_id, f"Отклик #{item['id']} · {item['title']}\nКандидат: {item['display_name']}\nГород: {item['city']}\nНавыки: {item['skills_text'] or 'не указаны'}\nОпыт: {item['experience_text'] or 'не указан'}\nСообщение: {item['message'] or 'нет'}\nСтатус: {application_status_label(item['status'])}\\n{('/withdraw ' + str(item['id'])) if item['status'] in ('new', 'viewed') else ''}\nОбновить: /status {item['id']} просмотрен | собеседование | отказ | нанят")
+                send(chat_id, f"Отклик #{item['id']} · {item['title']}\nКандидат: {item['display_name']}\nГород: {item['city']}\nНавыки: {item['skills_text'] or 'не указаны'}\nОпыт: {item['experience_text'] or 'не указан'}\nСообщение: {item['message'] or 'нет'}\nСтатус: {application_status_label(item['status'])}\n{('/withdraw ' + str(item['id'])) if item['status'] in ('new', 'viewed') else ''}\nОбновить: /status {item['id']} просмотрен | собеседование | отказ | нанят")
 
     elif command.startswith("/myapplications"):
         items = candidate_applications(user_id)
@@ -1362,6 +1362,7 @@ def configure_telegram_commands():
         {"command": "apply", "description": "Откликнуться на вакансию"},
         {"command": "applications", "description": "Отклики работодателю"},
         {"command": "myapplications", "description": "Мои отклики"},
+        {"command": "withdraw", "description": "Отозвать свой отклик"},
         {"command": "status", "description": "Обновить статус отклика"},
         {"command": "myid", "description": "Показать Telegram ID"},
         {"command": "deletecandidate", "description": "Удалить анкету соискателя"},
