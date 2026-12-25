@@ -29,7 +29,7 @@ from platform_core import (platform_bp, init_platform_db, list_active_vacancies,
     create_web_account, authenticate_web_account, web_account,
     update_web_candidate_profile, apply_web_user, toggle_saved_vacancy,
     web_candidate_dashboard, create_web_vacancy, web_employer_dashboard,
-    web_update_application_status, get_active_vacancy, withdraw_web_application)
+    web_update_application_status, get_active_vacancy, withdraw_web_application,\n    send_application_message, get_application_messages)
 
 app = Flask(__name__)
 app.register_blueprint(platform_bp)
@@ -974,6 +974,32 @@ def web_apply(vacancy_id):
         return redirect("/candidate?applied=1", code=303)
     except ValueError as exc:
         return render_template("notice.html", title="Не удалось отправить отклик", message=str(exc)), 400
+
+
+@app.route("/application/<int:application_id>/messages", methods=["GET", "POST"])
+def application_message_thread(application_id):
+    account = current_web_account()
+    if not account:
+        return redirect("/signin", code=303)
+    error = ""
+    if request.method == "POST":
+        if not valid_csrf():
+            return "Форма устарела. Обновите страницу и попробуйте снова.", 400
+        try:
+            send_application_message(
+                account["user_id"], application_id, request.form.get("body", "")
+            )
+            return redirect(f"/application/{application_id}/messages", code=303)
+        except ValueError as exc:
+            error = str(exc)
+    try:
+        thread = get_application_messages(account["user_id"], application_id)
+    except ValueError:
+        return render_template("not_found.html"), 404
+    return render_template(
+        "messages.html", account=account, thread=thread, error=error,
+        csrf_token=csrf_token()
+    )
 
 
 @app.route("/employer", methods=["GET", "POST"])
