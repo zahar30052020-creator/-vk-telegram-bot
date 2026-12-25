@@ -548,9 +548,12 @@ def web_employer_dashboard(user_id):
             return {"employer": None, "vacancies": [], "applications": []}
         vacancies = conn.execute(
             """SELECT v.id, v.title, v.city, v.status, v.salary_min, v.salary_max,
+                      COALESCE(f.confirmed_at, v.created_at) AS confirmed_at,
                       COUNT(a.id) AS application_count
                FROM vacancies v LEFT JOIN applications a ON a.vacancy_id=v.id
-               WHERE v.employer_id=? GROUP BY v.id ORDER BY v.created_at DESC LIMIT 50""",
+               LEFT JOIN vacancy_freshness f ON f.vacancy_id=v.id
+               WHERE v.employer_id=? GROUP BY v.id, f.confirmed_at
+               ORDER BY v.created_at DESC LIMIT 50""",
             (employer["id"],),
         ).fetchall()
         applications = conn.execute(
