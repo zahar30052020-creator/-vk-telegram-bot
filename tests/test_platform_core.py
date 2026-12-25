@@ -301,6 +301,36 @@ class PlatformCoreTests(unittest.TestCase):
                 unverified_employer["user_id"], candidate["user_id"], vacancy_id
             )
 
+
+    def test_verified_employer_portal_renders_candidate_search_and_invite_controls(self):
+        import main
+        candidate = platform_core.create_web_account(
+            "portal-candidate@example.com", "StrongPassword123", "candidate",
+            display_name="Ирина", city="Саранск"
+        )
+        platform_core.update_web_candidate_profile(
+            candidate["user_id"], "Ирина", "Саранск", 50000,
+            "Бухгалтерия", "3 года", "employers", "Полная занятость"
+        )
+        employer = platform_core.create_web_account(
+            "portal-employer@example.com", "StrongPassword123", "employer",
+            company_name="ООО Портал", contact_name="HR"
+        )
+        employer_id = platform_core.web_employer_dashboard(employer["user_id"])["employer"]["id"]
+        platform_core.verify_employer(999, employer_id)
+        platform_core.create_web_vacancy(
+            employer["user_id"], "Бухгалтер", "Саранск", "Работа в офисе"
+        )
+        client = main.app.test_client()
+        with client.session_transaction() as session:
+            session["web_user_id"] = employer["user_id"]
+            session["web_role"] = "employer"
+            session["csrf_token"] = "test-token"
+        response = client.get("/employer")
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("Поиск соискателей".encode("utf-8"), response.data)
+        self.assertIn("Пригласить".encode("utf-8"), response.data)
+
     def test_web_employer_can_search_only_opted_in_candidate_profiles(self):
         candidate = platform_core.create_web_account(
             "visible-candidate@example.com", "StrongPassword123", "candidate",
