@@ -19,6 +19,7 @@ from urllib.parse import urlencode, urlparse, parse_qs, unquote
 from ai_assistant import ask_assistant, AssistantUnavailable
 from ai_web import ai_web_bp
 from ai_tools import ai_tools_bp
+from demo_portal import demo_bp
 
 from platform_core import (platform_bp, init_platform_db, list_active_vacancies, list_active_vacancy_cities, list_city_active_vacancies, list_active_vacancy_professions, get_seo_profession, list_profession_active_vacancies,
     save_candidate, save_employer, create_vacancy, apply_to_vacancy,
@@ -40,6 +41,7 @@ app = Flask(__name__)
 app.register_blueprint(platform_bp)
 app.register_blueprint(ai_web_bp)
 app.register_blueprint(ai_tools_bp)
+app.register_blueprint(demo_bp)
 init_platform_db()
 app.secret_key = os.environ.get("APP_SECRET", secrets.token_hex(32))
 app.config.update(
