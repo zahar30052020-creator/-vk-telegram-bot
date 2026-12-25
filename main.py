@@ -10,6 +10,7 @@ import io
 import requests
 import threading
 import time
+import re
 
 from flask import Flask, request, redirect, session, render_template, send_from_directory, Response
 from html.parser import HTMLParser
@@ -918,7 +919,7 @@ def city_landing(slug):
         return render_template("not_found.html"), 404
     return render_template(
         "city_landing.html", city=city, vacancies=vacancies,
-        account=current_web_account(), csrf_token=csrf_token()
+        account=current_web_account(), csrf_token=csrf_token(), slug=slug
     )
 
 
