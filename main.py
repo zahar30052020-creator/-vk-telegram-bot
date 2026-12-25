@@ -19,7 +19,7 @@ from ai_assistant import ask_assistant, AssistantUnavailable
 from platform_core import (platform_bp, init_platform_db, list_active_vacancies,
     save_candidate, save_employer, create_vacancy, apply_to_vacancy,
     moderate_vacancy, verify_employer, moderation_queue,
-    employer_applications, candidate_applications, update_application_status,
+    employer_applications, candidate_applications, update_application_status, withdraw_application,
     application_employer_recipient, delete_candidate_profile,
     set_onboarding_flow, get_onboarding_flow, clear_onboarding_flow,
     candidate_dashboard, employer_dashboard, employer_vacancies,
@@ -1122,7 +1122,7 @@ def webhook():
             send(chat_id, "Откликов пока нет. Они появятся здесь после откликов на ваши опубликованные вакансии.")
         else:
             for item in items:
-                send(chat_id, f"Отклик #{item['id']} · {item['title']}\nКандидат: {item['display_name']}\nГород: {item['city']}\nНавыки: {item['skills_text'] or 'не указаны'}\nОпыт: {item['experience_text'] or 'не указан'}\nСообщение: {item['message'] or 'нет'}\nСтатус: {application_status_label(item['status'])}\nОбновить: /status {item['id']} просмотрен | собеседование | отказ | нанят")
+                send(chat_id, f"Отклик #{item['id']} · {item['title']}\nКандидат: {item['display_name']}\nГород: {item['city']}\nНавыки: {item['skills_text'] or 'не указаны'}\nОпыт: {item['experience_text'] or 'не указан'}\nСообщение: {item['message'] or 'нет'}\nСтатус: {application_status_label(item['status'])}\\n{('/withdraw ' + str(item['id'])) if item['status'] in ('new', 'viewed') else ''}\nОбновить: /status {item['id']} просмотрен | собеседование | отказ | нанят")
 
     elif command.startswith("/myapplications"):
         items = candidate_applications(user_id)
@@ -1131,6 +1131,19 @@ def webhook():
         else:
             for item in items:
                 send(chat_id, f"Отклик #{item['id']} · {item['title']}\n{item['city']}\nСтатус: {application_status_label(item['status'])}")
+
+    elif command.startswith("/withdraw"):
+        parts = command.split()
+        if len(parts) != 2 or not parts[1].isdigit():
+            send(chat_id, "Формат: /withdraw ID_отклика")
+        else:
+            try:
+                result = withdraw_application(user_id, int(parts[1]))
+                send(chat_id, f"Отклик на вакансию «{result['title']}» отозван.")
+                if result.get("channel_user_id"):
+                    send(result["channel_user_id"], f"Кандидат отозвал отклик на вакансию «{result['title']}».")
+            except ValueError as error:
+                send(chat_id, str(error))
 
     elif command.startswith("/status"):
         parts = command.split()
