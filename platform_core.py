@@ -1756,3 +1756,39 @@ def telegram_matching_role(channel_user_id):
     return None
 
 
+
+
+def save_ai_draft(user_id, role, payload):
+    if role not in {"candidate", "employer"}:
+        raise ValueError("Некорректный тип ИИ-черновика.")
+    serialized = json.dumps(payload or {}, ensure_ascii=False)
+    if len(serialized) > 12000:
+        raise ValueError("Черновик слишком большой. Сократите описание.")
+    with connect() as conn:
+        conn.execute(
+            """INSERT INTO ai_drafts(user_id, role, payload, updated_at)
+               VALUES (?, ?, ?, CURRENT_TIMESTAMP)
+               ON CONFLICT(user_id) DO UPDATE SET
+                 role=excluded.role, payload=excluded.payload, updated_at=CURRENT_TIMESTAMP""",
+            (int(user_id), role, serialized),
+        )
+
+
+def get_ai_draft(user_id, role):
+    with connect() as conn:
+        row = conn.execute(
+            "SELECT role, payload FROM ai_drafts WHERE user_id=? AND role=?",
+            (int(user_id), role),
+        ).fetchone()
+    if not row:
+        return None
+    try:
+        payload = json.loads(row["payload"])
+    except (TypeError, ValueError):
+        return None
+    return {"role": row["role"], "data": payload if isinstance(payload, dict) else {}}
+
+
+def delete_ai_draft(user_id):
+    with connect() as conn:
+        conn.execute("DELETE FROM ai_drafts WHERE user_id=?", (int(user_id),))
