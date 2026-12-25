@@ -149,7 +149,7 @@ body.auth-page .registration-card .registration-kicker {
 body.auth-page .registration-card .profession-options .profession-option,
 body.auth-page .registration-card .profession-picker .profession-option {
   background: #FFFFFF !important;
-  color: #D92D20 !important;
+  color: #111827 !important;
   border: 0 !important;
   box-shadow: none !important;
 }
@@ -159,7 +159,7 @@ body.auth-page .registration-card .profession-options .profession-option.is-acti
 body.auth-page .registration-card .profession-picker .profession-option:hover,
 body.auth-page .registration-card .profession-picker .profession-option.is-active {
   background: #FCE8E6 !important;
-  color: #B42318 !important;
+  color: #111827 !important;
   border: 0 !important;
   box-shadow: none !important;
   transform: none !important;
