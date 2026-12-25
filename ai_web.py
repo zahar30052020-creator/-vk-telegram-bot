@@ -123,20 +123,23 @@ def ai_search():
             error = "Этот режим доступен из кабинета работодателя."
         else:
             filters = {"keywords": query, "city": city, "employment_type": employment_type}
-            try:
-                parsed = _interpret(query, role)
-                filters["keywords"] = _clean(parsed.get("keywords"), 180) or query
-                filters["city"] = city or _clean(parsed.get("city"), 100)
-                if role == "candidate" and not salary_from and parsed.get("salary_from") is not None:
-                    try:
-                        salary_from = str(max(0, min(int(parsed["salary_from"]), 100000000)))
-                    except (TypeError, ValueError):
-                        salary_from = ""
-                if role == "employer":
-                    filters["employment_type"] = employment_type or _clean(parsed.get("employment_type"), 120)
-                ai_used = True
-            except AssistantUnavailable as exc:
-                notice = "ИИ сейчас не подключён или недоступен. Выполняю обычный поиск по вашему тексту; результаты ниже — реальные записи платформы. " + str(exc)
+            if request.form.get("ai_consent") == "yes":
+                try:
+                    parsed = _interpret(query, role)
+                    filters["keywords"] = _clean(parsed.get("keywords"), 180) or query
+                    filters["city"] = city or _clean(parsed.get("city"), 100)
+                    if role == "candidate" and not salary_from and parsed.get("salary_from") is not None:
+                        try:
+                            salary_from = str(max(0, min(int(parsed["salary_from"]), 100000000)))
+                        except (TypeError, ValueError):
+                            salary_from = ""
+                    if role == "employer":
+                        filters["employment_type"] = employment_type or _clean(parsed.get("employment_type"), 120)
+                    ai_used = True
+                except AssistantUnavailable as exc:
+                    notice = "ИИ сейчас не подключён или недоступен. Выполняю обычный поиск по вашему тексту; результаты ниже — реальные записи платформы. " + str(exc)
+            else:
+                notice = "Вы не дали согласие на передачу текста внешнему ИИ-провайдеру. Выполнен обычный поиск без отправки текста в ИИ."
 
             if role == "candidate":
                 try:
