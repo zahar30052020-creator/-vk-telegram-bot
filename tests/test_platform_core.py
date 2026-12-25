@@ -115,6 +115,27 @@ class PlatformCoreTests(unittest.TestCase):
         self.assertEqual(response.status_code, 403)
 
 
+    def test_telegram_jobs_include_direct_vacancy_detail_link(self):
+        import main
+        from unittest.mock import patch
+        with platform_core.connect() as conn:
+            conn.execute(
+                "INSERT INTO vacancies(title, city, status) VALUES (?, ?, 'active')",
+                ("Водитель", "Саранск"),
+            )
+        messages = []
+        with patch.dict(os.environ, {"TELEGRAM_WEBHOOK_SECRET": "test-secret"}):
+            with patch.object(main, "send", side_effect=lambda chat_id, message, **kwargs: messages.append(message)):
+                response = main.app.test_client().post(
+                    "/webhook",
+                    headers={"X-Telegram-Bot-Api-Secret-Token": "test-secret"},
+                    json={"message": {"chat": {"id": 123}, "from": {"id": 123}, "text": "/jobs"}},
+                )
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(any("https://vk-telegram-bot-r7cg.onrender.com/vacancy/1" in item for item in messages))
+        self.assertTrue(any("/apply 1" in item for item in messages))
+
+
     def test_vacancy_search_is_case_insensitive_and_returns_verified_company(self):
         employer_id = platform_core.save_employer(710, "ООО Завод", "Ирина")
         platform_core.verify_employer(999, employer_id)
