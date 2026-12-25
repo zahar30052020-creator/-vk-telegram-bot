@@ -132,6 +132,13 @@ class PlatformCoreTests(unittest.TestCase):
         rows = platform_core.list_active_vacancies(salary_from=60000)
         self.assertEqual([row["title"] for row in rows], ["Водитель"])
 
+
+    def test_application_statuses_are_human_readable(self):
+        import main
+        self.assertEqual(main.application_status_label("new"), "Ожидает рассмотрения")
+        self.assertEqual(main.application_status_label("interview"), "Приглашение на собеседование")
+        self.assertEqual(main.APPLICATION_STATUS_ALIASES["собеседование"], "interview")
+
     def test_limit_is_bounded(self):
         self.assertEqual(platform_core.list_active_vacancies(limit=500), [])
 

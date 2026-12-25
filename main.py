@@ -683,6 +683,31 @@ MENU_COMMANDS = {
     "🤖 ИИ-помощник": "/ai"
 }
 
+APPLICATION_STATUS_LABELS = {
+    "new": "Ожидает рассмотрения",
+    "viewed": "Работодатель просмотрел отклик",
+    "interview": "Приглашение на собеседование",
+    "rejected": "Отказ",
+    "hired": "Принят на работу",
+    "withdrawn": "Отклик отозван",
+}
+
+APPLICATION_STATUS_ALIASES = {
+    "новый": "new",
+    "просмотрен": "viewed",
+    "просмотрено": "viewed",
+    "собеседование": "interview",
+    "приглашение": "interview",
+    "отказ": "rejected",
+    "отклонён": "rejected",
+    "нанят": "hired",
+    "принят": "hired",
+}
+
+def application_status_label(status):
+    return APPLICATION_STATUS_LABELS.get(status, "Статус уточняется")
+
+
 def send(chat_id, text, reply_markup=None):
     try:
         payload = {
@@ -1097,7 +1122,7 @@ def webhook():
             send(chat_id, "Откликов пока нет. Они появятся здесь после откликов на ваши опубликованные вакансии.")
         else:
             for item in items:
-                send(chat_id, f"Отклик #{item['id']} · {item['title']}\nКандидат: {item['display_name']}\nГород: {item['city']}\nНавыки: {item['skills_text'] or 'не указаны'}\nОпыт: {item['experience_text'] or 'не указан'}\nСообщение: {item['message'] or 'нет'}\nСтатус: {item['status']}\nИзменить: /status {item['id']} interview")
+                send(chat_id, f"Отклик #{item['id']} · {item['title']}\nКандидат: {item['display_name']}\nГород: {item['city']}\nНавыки: {item['skills_text'] or 'не указаны'}\nОпыт: {item['experience_text'] or 'не указан'}\nСообщение: {item['message'] or 'нет'}\nСтатус: {application_status_label(item['status'])}\nОбновить: /status {item['id']} просмотрен | собеседование | отказ | нанят")
 
     elif command.startswith("/myapplications"):
         items = candidate_applications(user_id)
@@ -1105,17 +1130,19 @@ def webhook():
             send(chat_id, "У вас пока нет откликов. Найдите вакансию через /jobs.")
         else:
             for item in items:
-                send(chat_id, f"Отклик #{item['id']} · {item['title']}\n{item['city']}\nСтатус: {item['status']}")
+                send(chat_id, f"Отклик #{item['id']} · {item['title']}\n{item['city']}\nСтатус: {application_status_label(item['status'])}")
 
     elif command.startswith("/status"):
         parts = command.split()
         if len(parts) != 3 or not parts[1].isdigit():
-            send(chat_id, "Формат: /status ID_отклика viewed|interview|rejected|hired")
+            send(chat_id, "Формат: /status ID просмотрен | собеседование | отказ | нанят")
         else:
             try:
-                candidate_chat_id = update_application_status(user_id, int(parts[1]), parts[2])
+                requested_status = parts[2].lower()
+                status = APPLICATION_STATUS_ALIASES.get(requested_status, requested_status)
+                candidate_chat_id = update_application_status(user_id, int(parts[1]), status)
                 send(chat_id, "Статус отклика обновлён.")
-                send(candidate_chat_id, f"Работодатель обновил статус вашего отклика №{parts[1]}: {parts[2]}.")
+                send(candidate_chat_id, f"Работодатель обновил статус вашего отклика №{parts[1]}: {application_status_label(status)}.")
             except ValueError as error:
                 send(chat_id, str(error))
 
