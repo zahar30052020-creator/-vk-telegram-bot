@@ -940,7 +940,7 @@ def home():
     return render_template(
         "index.html", vacancies=vacancies, city=city,
         query=query, salary_from=salary_from, account=current_web_account(), csrf_token=csrf_token(),
-        city_landings=list_active_vacancy_cities(limit=12)
+        city_landings=[dict(item, slug=city_slug(item["city"])) for item in list_active_vacancy_cities(limit=12)]
     )
 
 
