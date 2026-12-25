@@ -1419,7 +1419,7 @@ def webhook():
                 send(chat_id, "Заявок работодателей на проверку нет.")
             else:
                 for item in queue:
-                    send(chat_id, f"РАБОТОДАТЕЛЬ #{item['id']} · {item['company_name']}\nКонтакт: {item['contact_name'] or 'не указан'}\nСтатус: {item['verification_status']}\nTelegram ID заявителя: {item['channel_user_id']}\n/verify {item['id']} — подтвердить\n/rejectemployer {item['id']} — отклонить")
+                    send(chat_id, f"РАБОТОДАТЕЛЬ #{item['id']} · {item['company_name']}\nКонтакт: {item['contact_name'] or 'не указан'}\nСтатус: {item['verification_status']}\nID/Email аккаунта: {item['channel_user_id']}\n/verify {item['id']} — подтвердить\n/rejectemployer {item['id']} — отклонить")
 
     elif command.startswith("/rejectemployer"):
         if not is_admin:
