@@ -912,11 +912,18 @@ def webhook():
     if command.startswith("/ai"):
         question = command[len("/ai"):].strip()
         if not question:
-            send(chat_id, "ИИ-помощник «Работа рядом»\n\nПримеры:\n/ai Помоги улучшить моё резюме на должность менеджера\n/ai Составь вакансию продавца с графиком 2/2\n/ai Какие вопросы задать на собеседовании?\n\nОтправляйте только те сведения, которыми готовы поделиться с ИИ. Не присылайте паспортные и банковские данные.")
+            send(chat_id, "ИИ-помощник «Работа рядом»\n\nСОИСКАТЕЛЮ:\n/ai candidate Помоги составить резюме\n/ai candidate Подготовь к собеседованию\n\nРАБОТОДАТЕЛЮ:\n/ai employer Составь вакансию продавца с графиком 2/2\n/ai employer Подготовь вопросы для собеседования\n\nМожно также написать обычный вопрос после /ai. Не отправляйте паспортные и банковские данные.")
         else:
             try:
                 send(chat_id, "Готовлю ответ ИИ…")
-                answer = ask_assistant(question)
+                role = None
+                if question.lower().startswith("candidate "):
+                    role, question = "candidate", question[10:].strip()
+                elif question.lower().startswith("employer "):
+                    role, question = "employer", question[9:].strip()
+                if not question:
+                    raise ValueError("После указания роли добавьте вопрос.")
+                answer = ask_assistant(question, role=role)
                 send(chat_id, answer)
             except (AssistantUnavailable, ValueError) as error:
                 send(chat_id, str(error))
@@ -995,7 +1002,10 @@ def webhook():
             send(chat_id, str(error))
 
     elif command.startswith("/myid"):
-        send(chat_id, f"Ваш Telegram ID: {user_id}. Для доступа к администрированию его нужно добавить в ADMIN_TELEGRAM_IDS на сервере.")
+        if str(user_id) in admin_ids:
+            send(chat_id, f"Ваш Telegram ID: {user_id}. Вы назначены администратором платформы.")
+        else:
+            send(chat_id, f"Ваш Telegram ID: {user_id}. Администраторский доступ не назначен.")
 
     elif command.startswith("/deletecandidate"):
         if command.strip() == "/deletecandidate CONFIRM":
@@ -1113,8 +1123,10 @@ def webhook():
         else:
             parts = command.split()
             try:
-                reject_employer(user_id, int(parts[1]))
+                employer_user_id = reject_employer(user_id, int(parts[1]))
                 send(chat_id, "Заявка работодателя отклонена.")
+                if employer_user_id:
+                    send(employer_user_id, "Заявка работодателя на платформе «Работа рядом» отклонена. Если вы считаете это ошибкой, свяжитесь с поддержкой платформы.")
             except (ValueError, IndexError) as error:
                 send(chat_id, str(error) or "Формат: /rejectemployer ID")
 
@@ -1134,8 +1146,10 @@ def webhook():
         else:
             parts = command.split()
             try:
-                verify_employer(user_id, int(parts[1]))
+                employer_user_id = verify_employer(user_id, int(parts[1]))
                 send(chat_id, "Работодатель подтверждён.")
+                if employer_user_id:
+                    send(employer_user_id, "Ваша компания прошла проверку на платформе «Работа рядом». Теперь вы можете пользоваться функциями работодателя.")
             except (ValueError, IndexError) as error:
                 send(chat_id, str(error) or "Формат: /verify ID_работодателя")
 
