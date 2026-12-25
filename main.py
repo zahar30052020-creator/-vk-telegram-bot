@@ -355,56 +355,71 @@ def extract_vk_urls(urls):
 
 
 def public_web_group_search(query):
-    # Сначала Bing RSS: компактный публичный формат результатов.
-    search_query = f"site:vk.com {query} сообщество"
-    headers = {"User-Agent": "Mozilla/5.0 (compatible; VKCommunityFinder/1.0)"}
+    # Поиск только публичных ссылок на сообщества; никаких действий от имени пользователя.
+    search_query = f"site:vk.com (club OR public) {query}"
+    headers = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/131 Safari/537.36"}
     errors = []
 
+    # Bing RSS.
     try:
         response = requests.get(
             "https://www.bing.com/search",
             params={"format": "rss", "q": search_query},
             headers=headers,
-            timeout=5
+            timeout=12
         )
         response.raise_for_status()
         import xml.etree.ElementTree as ET
         root = ET.fromstring(response.content)
-        urls = [
-            item.findtext("link", default="")
-            for item in root.findall(".//item")
-        ]
+        urls = [item.findtext("link", default="") for item in root.findall(".//item")]
         links = extract_vk_urls(urls)
         if links:
             return links
+        errors.append("Bing: выдача без ссылок VK")
     except Exception as error:
         errors.append(f"Bing: {type(error).__name__}: {str(error)[:140]}")
 
-    # Резервный вариант — DuckDuckGo HTML.
+    # DuckDuckGo HTML.
     try:
         response = requests.get(
             "https://html.duckduckgo.com/html/",
             params={"q": search_query},
             headers=headers,
-            timeout=5
+            timeout=12
         )
         response.raise_for_status()
         parser = SearchResultParser()
         parser.feed(response.text)
-
         urls = []
         for href in parser.links:
             if "duckduckgo.com/l/" in href:
                 values = parse_qs(urlparse(href).query)
                 href = unquote(values.get("uddg", [""])[0])
             urls.append(href)
-
         links = extract_vk_urls(urls)
         if links:
             return links
-        errors.append("DuckDuckGo: ответ получен, ссылок VK в выдаче нет")
+        errors.append("DuckDuckGo: выдача без ссылок VK")
     except Exception as error:
         errors.append(f"DuckDuckGo: {type(error).__name__}: {str(error)[:140]}")
+
+    # Google HTML — третий независимый индекс.
+    try:
+        response = requests.get(
+            "https://www.google.com/search",
+            params={"q": search_query, "num": 50},
+            headers=headers,
+            timeout=12
+        )
+        response.raise_for_status()
+        parser = SearchResultParser()
+        parser.feed(response.text)
+        links = extract_vk_urls(parser.links)
+        if links:
+            return links
+        errors.append("Google: выдача без ссылок VK")
+    except Exception as error:
+        errors.append(f"Google: {type(error).__name__}: {str(error)[:140]}")
 
     raise Exception(" | ".join(errors) if errors else "поисковики не вернули ссылки")
 
@@ -427,7 +442,7 @@ def send_public_web_results(chat_id, terms):
                 if url not in seen:
                     seen.add(url)
                     links.append((query, url))
-                if len(links) >= 30:
+                if len(links) >= 500:
                     break
         except Exception as error:
             send(chat_id, f"Запрос {number}/{len(terms)} не дал ссылок: {str(error)[:220]}")
