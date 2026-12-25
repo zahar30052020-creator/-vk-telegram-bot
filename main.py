@@ -12,7 +12,7 @@ import threading
 import time
 import re
 
-from flask import Flask, request, redirect, session, render_template, send_from_directory, Response
+from flask import Flask, request, redirect, session, render_template, send_from_directory, Response, jsonify
 from html.parser import HTMLParser
 from urllib.parse import urlencode, urlparse, parse_qs, unquote
 
@@ -30,7 +30,7 @@ from platform_core import (platform_bp, init_platform_db, list_active_vacancies,
     set_candidate_visibility, search_visible_candidates,
     employer_review_queue, reject_employer,
     create_web_account, authenticate_web_account, web_account,
-    CANDIDATE_PROFESSION_AREAS, update_web_candidate_profile, save_candidate_photo,
+    CANDIDATE_PROFESSION_AREAS, search_candidate_professions, is_valid_candidate_profession, update_web_candidate_profile, save_candidate_photo,
     delete_candidate_photo, get_candidate_photo, apply_web_user, toggle_saved_vacancy,
     web_candidate_dashboard, create_web_vacancy, web_employer_dashboard,
     web_update_application_status, get_active_vacancy, withdraw_web_application,
@@ -1022,6 +1022,21 @@ def status_text(status):
     }.get(status, "Статус уточняется")
 
 
+@app.route("/api/professions", methods=["GET"])
+def profession_suggestions_api():
+    query = request.args.get("q", "").strip()[:80]
+    professions = search_candidate_professions(query, limit=14)
+    vacancies = list_active_vacancies(query=query, limit=4) if len(query) >= 2 else []
+    return jsonify({
+        "professions": professions,
+        "vacancies": [
+            {"id": item["id"], "title": item["title"], "city": item["city"],
+             "salary_min": item.get("salary_min"), "salary_max": item.get("salary_max")}
+            for item in vacancies
+        ],
+    })
+
+
 @app.route("/register", methods=["GET", "POST"])
 def web_register():
     error = ""
@@ -1031,16 +1046,19 @@ def web_register():
         started_at = session.pop("registration_started_at", 0)
         if request.form.get("website", "").strip() or not started_at or time.time() - float(started_at) < 2:
             session["registration_started_at"] = time.time()
-            return render_template("register.html", error="Не удалось проверить отправку формы. Обновите страницу и попробуйте ещё раз.", csrf_token=csrf_token()), 400
+            return render_template("register.html", error="Не удалось проверить отправку формы. Обновите страницу и попробуйте ещё раз.", csrf_token=csrf_token(), form_data=request.form), 400
         if registration_rate_limited():
             session["registration_started_at"] = time.time()
-            return render_template("register.html", error="Слишком много попыток регистрации с этого подключения. Попробуйте позже.", csrf_token=csrf_token()), 429
+            return render_template("register.html", error="Слишком много попыток регистрации с этого подключения. Попробуйте позже.", csrf_token=csrf_token(), form_data=request.form), 429
         role = request.form.get("role", "candidate")
         password = request.form.get("password", "")
         if password != request.form.get("password_confirm", ""):
             error = "Пароли не совпадают."
         else:
             try:
+                desired_position = request.form.get("desired_position", "").strip()
+                if role == "candidate" and not is_valid_candidate_profession(desired_position):
+                    raise ValueError("Выберите профессию из предложенного списка.")
                 account = create_web_account(
                     request.form.get("email", ""),
                     password,
@@ -1049,6 +1067,7 @@ def web_register():
                     city=request.form.get("city", ""),
                     company_name=request.form.get("company_name", ""),
                     contact_name=request.form.get("contact_name", ""),
+                    desired_position=desired_position,
                 )
                 session.clear()
                 session["web_user_id"] = account["user_id"]
@@ -1073,7 +1092,7 @@ def web_register():
             except ValueError as exc:
                 error = str(exc)
     session["registration_started_at"] = time.time()
-    return render_template("register.html", error=error, csrf_token=csrf_token())
+    return render_template("register.html", error=error, csrf_token=csrf_token(), form_data=request.form if request.method == "POST" else {})
 
 
 @app.route("/signin", methods=["GET", "POST"])

@@ -35,6 +35,33 @@ class PlatformCoreTests(unittest.TestCase):
         items = platform_core.list_active_vacancies("Саранск", 10)
         self.assertEqual([item["title"] for item in items], ["Водитель"])
 
+    def test_profession_autocomplete_includes_only_active_vacancy_titles(self):
+        with platform_core.connect() as conn:
+            conn.execute(
+                "INSERT INTO vacancies (title, city, status) VALUES (?, ?, ?)",
+                ("Техник по обслуживанию", "Саранск", "active"),
+            )
+            conn.execute(
+                "INSERT INTO vacancies (title, city, status) VALUES (?, ?, ?)",
+                ("Техник черновик", "Саранск", "pending"),
+            )
+        suggestions = platform_core.search_candidate_professions("Техник", limit=20)
+        self.assertIn("Техник по обслуживанию", suggestions)
+        self.assertNotIn("Техник черновик", suggestions)
+
+    def test_web_candidate_registration_saves_selected_profession_and_area(self):
+        account = platform_core.create_web_account(
+            "profession@example.com", "strong-password-123", "candidate",
+            display_name="Мария", city="Саранск", desired_position="Врач-терапевт",
+        )
+        with platform_core.connect() as conn:
+            row = conn.execute(
+                "SELECT desired_position, profession_area FROM candidate_resume_details WHERE user_id=?",
+                (account["user_id"],),
+            ).fetchone()
+        self.assertEqual(row["desired_position"], "Врач-терапевт")
+        self.assertEqual(row["profession_area"], "Медицина, фармацевтика")
+
     def test_candidate_application_and_duplicate_protection(self):
         platform_core.save_candidate(101, "Иван", "Саранск", 60000, "Вождение", "2 года")
         with platform_core.connect() as conn:
