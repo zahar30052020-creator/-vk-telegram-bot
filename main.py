@@ -2405,6 +2405,7 @@ def configure_telegram_profile()\nconfigure_telegram_commands():
         pass
 
 
+configure_telegram_profile()
 configure_telegram_commands()
 
 
