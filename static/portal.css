@@ -53,3 +53,43 @@ button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible,
 :root{--accent:#D92D20}
 a:hover{color:#B42318}button:hover,.button:hover{background:#B42318}
 .secondary{background:#FCE8E6;color:#B42318}
+
+/* Responsive layout hardening and resume builder */
+header{height:auto;min-height:60px;flex-wrap:wrap;gap:8px;padding-top:10px;padding-bottom:10px}
+header>a{flex:none}
+header nav{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:8px 14px;min-width:0;max-width:100%}
+header nav form{display:inline-flex;min-width:0}
+main,main.narrow{width:100%;min-width:0}
+.card,section,article,.grid>*{min-width:0}
+input,textarea,select,button{max-width:100%;min-width:0}
+textarea{overflow-wrap:anywhere}
+article p,.muted,.description{overflow-wrap:anywhere}
+.grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+.resume-builder-link{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:15px 16px;margin:12px 0 18px;border:1px solid #f1d2ce;border-radius:13px;background:#fff8f7}
+.resume-builder-link>div{min-width:0}
+.resume-builder-link p{margin:5px 0 0}
+.resume-builder-link .button{flex:none;white-space:normal}
+.city-detect-row{flex-wrap:nowrap}
+.city-detect-button{width:auto;white-space:nowrap}
+@media(max-width:760px){
+ header{align-items:flex-start}
+ header nav{justify-content:flex-start;gap:8px 12px}
+ .grid{grid-template-columns:minmax(0,1fr)}
+ .card{padding:16px}
+ .narrow .card{padding:18px}
+ .resume-builder-link{align-items:flex-start;flex-direction:column}
+ .resume-builder-link .button{width:100%}
+ .vacancy-actions{align-items:stretch}
+ .vacancy-actions form{min-width:0;flex:1}
+ .vacancy-actions button{width:100%;white-space:normal}
+}
+@media(max-width:420px){
+ main{padding:10px}
+ header{padding-left:12px;padding-right:12px}
+ header nav{font-size:12px;gap:7px 10px}
+ .card{border-radius:14px}
+ .resume-photo-block{display:flex;flex-wrap:wrap;gap:12px}
+ .city-detect-row{gap:5px}
+ .city-detect-button{padding:8px;font-size:10px}
+}
+@media print{.resume-builder-link{display:none}}
