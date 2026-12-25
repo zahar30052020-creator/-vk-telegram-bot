@@ -358,6 +358,29 @@ class PlatformCoreTests(unittest.TestCase):
         self.assertNotIn("user_id", found[0])
 
 
+
+    def test_employer_can_edit_only_own_vacancy_and_resubmit_for_moderation(self):
+        employer = platform_core.create_web_account(
+            "edit-employer@example.com", "StrongPassword123", "employer",
+            company_name="ООО Редактор", contact_name="HR"
+        )
+        employer_id = platform_core.web_employer_dashboard(employer["user_id"])["employer"]["id"]
+        platform_core.verify_employer(999, employer_id)
+        vacancy_id = platform_core.create_web_vacancy(
+            employer["user_id"], "Оператор", "Саранск", "Старая версия",
+            30000, 40000, "2/2", "Полная"
+        )
+        platform_core.moderate_vacancy(999, vacancy_id, "active")
+        platform_core.update_web_vacancy_details(
+            employer["user_id"], vacancy_id, "Старший оператор", "Саранск",
+            "Обновлённое описание", 40000, 55000, "5/2", "Полная занятость"
+        )
+        edited = platform_core.get_web_vacancy_for_edit(employer["user_id"], vacancy_id)
+        self.assertEqual(edited["title"], "Старший оператор")
+        self.assertEqual(edited["status"], "pending")
+        with self.assertRaises(ValueError):
+            platform_core.get_web_vacancy_for_edit(employer["user_id"] + 999, vacancy_id)
+
     def test_web_employer_can_filter_applications_by_status_and_vacancy(self):
         candidate = platform_core.create_web_account(
             "filter-candidate@example.com", "StrongPassword123", "candidate",
