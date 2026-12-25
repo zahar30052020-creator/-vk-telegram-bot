@@ -869,7 +869,6 @@ def create_web_account(email, password, role, display_name="", city="", company_
                 if title and title not in positions:
                     if not is_valid_candidate_profession(title): raise ValueError("Выберите все профессии из предложенного списка.")
                     positions.append(title)
-            if not positions and not open_to_any: raise ValueError("Выберите хотя бы одну профессию или включите «Рассмотрю любую работу».")
             desired_position = positions[0] if positions else ""
             conn.execute("INSERT INTO candidate_resume_details(user_id, desired_position, profession_area, updated_at) VALUES (?, ?, ?, CURRENT_TIMESTAMP) ON CONFLICT(user_id) DO UPDATE SET desired_position=excluded.desired_position, profession_area=excluded.profession_area, updated_at=CURRENT_TIMESTAMP", (user["id"], desired_position, candidate_profession_area(desired_position)))
             for order, title in enumerate(positions): conn.execute("INSERT OR IGNORE INTO candidate_desired_positions(user_id, position, sort_order) VALUES (?, ?, ?)", (user["id"], title, order))
@@ -978,7 +977,6 @@ def update_web_candidate_profile(user_id, display_name, city, salary_min, skills
         if title and title not in positions:
             if not is_valid_candidate_profession(title): raise ValueError("Выберите все профессии из предложенного списка.")
             positions.append(title)
-    if not positions and not open_to_any: raise ValueError("Выберите хотя бы одну профессию или включите «Рассмотрю любую работу».")
     desired_position = positions[0] if positions else ""
     profession_area = (profession_area or "").strip() or candidate_profession_area(desired_position)
     specialization = (specialization or "").strip()[:250]
