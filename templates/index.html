@@ -14,8 +14,8 @@
     h1{font-size:clamp(34px,5vw,54px);line-height:1.04;letter-spacing:-1.8px;margin:0 0 14px}
     .hero p{color:#d7e0f6;line-height:1.6;margin:0 0 24px;max-width:580px}
     .hero-note{border:1px solid #53688f;border-radius:18px;padding:22px;color:#e5edff;line-height:1.55}
-    form.search{display:flex;gap:10px;max-width:600px}
-    input{min-width:0;flex:1;padding:14px 16px;border:1px solid #d5dbea;border-radius:12px;font:inherit;background:white}
+    form.search{display:grid;grid-template-columns:1.2fr 1.2fr .8fr auto;gap:10px;max-width:850px}
+    input{min-width:0;width:100%;padding:14px 16px;border:1px solid #d5dbea;border-radius:12px;font:inherit;background:white}
     button{padding:14px 20px;border:0;border-radius:12px;background:#4169f5;color:white;font:inherit;font-weight:700;cursor:pointer}
     h2{font-size:25px;letter-spacing:-.5px;margin:38px 0 16px}
     .jobs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
@@ -26,7 +26,7 @@
     .steps{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin-top:18px}
     .step{background:#edf1f8;border-radius:16px;padding:18px;line-height:1.5}.step b{display:block;margin-bottom:6px}
     footer{padding:34px 0 10px;color:#778198;font-size:13px}
-    @media(max-width:720px){.hero{grid-template-columns:1fr;padding:28px}.hero-note{display:none}.jobs,.steps{grid-template-columns:1fr}header{padding-bottom:24px}form.search{flex-direction:column}button{width:100%}}
+    @media(max-width:850px){form.search{grid-template-columns:1fr 1fr}form.search button{grid-column:1/-1}}@media(max-width:720px){.hero{grid-template-columns:1fr;padding:28px}.hero-note{display:none}.jobs,.steps{grid-template-columns:1fr}header{padding-bottom:24px}form.search{grid-template-columns:1fr}button{width:100%}}
   </style>
 </head>
 <body>
@@ -40,8 +40,10 @@
         <h1>Найди работу.<br>Найди сотрудника.</h1>
         <p>Единый каталог вакансий с понятными условиями и проверкой работодателей. Начинаем с открытого каталога — новые возможности будут добавляться по мере развития платформы.</p>
         <form class="search" method="get" action="/">
+          <input name="q" value="{{ query }}" placeholder="Должность или ключевые слова" aria-label="Должность или ключевые слова">
           <input name="city" value="{{ city }}" placeholder="Город или регион" aria-label="Город или регион">
-          <button type="submit">Найти вакансии</button>
+          <input name="salary_from" type="number" min="0" step="1000" value="{{ salary_from if salary_from is not none else '' }}" placeholder="Зарплата от, ₽" aria-label="Минимальная зарплата">
+          <button type="submit">Найти</button>
         </form>
       </div>
       <div class="hero-note">
@@ -49,7 +51,7 @@
         Вакансии появляются в общем каталоге только после модерации. Анкеты соискателей по умолчанию не публикуются.
       </div>
     </section>
-    <h2>{% if city %}Вакансии: {{ city }}{% else %}Свежие вакансии{% endif %}</h2>
+    <h2>{% if query %}Результаты: {{ query }}{% elif city %}Вакансии: {{ city }}{% else %}Свежие вакансии{% endif %}</h2>
     {% if vacancies %}
       <section class="jobs">
         {% for vacancy in vacancies %}
@@ -71,7 +73,7 @@
       </section>
     {% else %}
       <div class="empty">
-        {% if city %}Пока нет опубликованных вакансий в этом регионе. Попробуйте другой город.{% else %}Каталог только запускается. Опубликованные вакансии появятся здесь после проверки работодателей.{% endif %}
+        {% if query or city or salary_from is not none %}По заданным условиям вакансий пока нет. Измените запрос, город или минимальную зарплату.{% else %}Каталог только запускается. Опубликованные вакансии появятся здесь после проверки работодателей.{% endif %}
       </div>
     {% endif %}
     <h2>Как это работает</h2>

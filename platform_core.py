@@ -351,23 +351,29 @@ def reject_employer(admin_channel_user_id, employer_id):
         return str(row["channel_user_id"])
 
 
-def list_active_vacancies(city="", limit=10):
+def list_active_vacancies(city="", limit=10, query="", salary_from=None):
+    """Search only approved vacancies; all filters are optional and parameterized."""
     limit = max(1, min(int(limit), 50))
+    conditions = ["status='active'"]
+    params = []
+    if city:
+        conditions.append("city LIKE ?")
+        params.append(f"%{city[:100]}%")
+    if query:
+        conditions.append("(title LIKE ? OR description LIKE ?)")
+        needle = f"%{query[:120]}%"
+        params.extend([needle, needle])
+    if salary_from is not None:
+        conditions.append("(salary_max IS NULL OR salary_max >= ?)")
+        params.append(max(0, int(salary_from)))
+    sql = (
+        "SELECT id, title, city, salary_min, salary_max, description, created_at "
+        "FROM vacancies WHERE " + " AND ".join(conditions) +
+        " ORDER BY created_at DESC LIMIT ?"
+    )
+    params.append(limit)
     with connect() as conn:
-        if city:
-            rows = conn.execute(
-                """SELECT id, title, city, salary_min, salary_max, description, created_at
-                   FROM vacancies WHERE status='active' AND city LIKE ?
-                   ORDER BY created_at DESC LIMIT ?""",
-                (f"%{city[:100]}%", limit),
-            ).fetchall()
-        else:
-            rows = conn.execute(
-                """SELECT id, title, city, salary_min, salary_max, description, created_at
-                   FROM vacancies WHERE status='active'
-                   ORDER BY created_at DESC LIMIT ?""",
-                (limit,),
-            ).fetchall()
+        rows = conn.execute(sql, tuple(params)).fetchall()
     return [dict(row) for row in rows]
 
 

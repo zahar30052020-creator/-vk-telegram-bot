@@ -724,8 +724,21 @@ def notify_admins_about_employer(employer_id, company_name, contact_name, applic
 @app.route("/")
 def home():
     city = request.args.get("city", "").strip()[:100]
-    vacancies = list_active_vacancies(city=city, limit=30)
-    return render_template("index.html", vacancies=vacancies, city=city)
+    query = request.args.get("q", "").strip()[:120]
+    raw_salary = request.args.get("salary_from", "").strip()
+    salary_from = None
+    if raw_salary:
+        try:
+            salary_from = max(0, min(int(raw_salary), 100000000))
+        except ValueError:
+            salary_from = None
+    vacancies = list_active_vacancies(
+        city=city, query=query, salary_from=salary_from, limit=30
+    )
+    return render_template(
+        "index.html", vacancies=vacancies, city=city,
+        query=query, salary_from=salary_from
+    )
 
 
 @app.route("/login")
