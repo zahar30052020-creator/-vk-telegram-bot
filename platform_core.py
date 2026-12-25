@@ -112,6 +112,20 @@ def init_platform_db():
             locked_until TEXT,
             updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
         );
+        CREATE TABLE IF NOT EXISTS ad_inquiries (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            company_name TEXT NOT NULL,
+            contact_name TEXT NOT NULL,
+            contact_method TEXT NOT NULL,
+            placement TEXT NOT NULL,
+            budget TEXT NOT NULL DEFAULT '',
+            message TEXT NOT NULL DEFAULT '',
+            status TEXT NOT NULL DEFAULT 'new'
+                CHECK(status IN ('new','contacted','closed')),
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        );
+        CREATE INDEX IF NOT EXISTS idx_ad_inquiries_status
+            ON ad_inquiries(status, created_at);
         CREATE TABLE IF NOT EXISTS candidate_profiles (
             user_id INTEGER PRIMARY KEY REFERENCES platform_users(id) ON DELETE CASCADE,
             display_name TEXT NOT NULL DEFAULT '',
@@ -247,6 +261,25 @@ def init_platform_db():
         schema = schema.replace("INTEGER REFERENCES", "BIGINT REFERENCES")
     with connect() as conn:
         conn.executescript(schema)
+
+
+def create_ad_inquiry(company_name, contact_name, contact_method, placement, budget="", message=""):
+    company_name = (company_name or "").strip()[:180]
+    contact_name = (contact_name or "").strip()[:120]
+    contact_method = (contact_method or "").strip()[:180]
+    placement = (placement or "").strip()[:80]
+    budget = (budget or "").strip()[:120]
+    message = (message or "").strip()[:1500]
+    if not company_name or not contact_name or not contact_method or placement not in {"website", "telegram", "both", "vacancy"}:
+        raise ValueError("Заполните компанию, контакт, способ связи и формат рекламы.")
+    with connect() as conn:
+        cur = conn.execute(
+            """INSERT INTO ad_inquiries
+               (company_name, contact_name, contact_method, placement, budget, message)
+               VALUES (?, ?, ?, ?, ?, ?) RETURNING id""",
+            (company_name, contact_name, contact_method, placement, budget, message),
+        )
+        return cur.fetchone()["id"]
 
 
 def get_or_create_user(channel, channel_user_id, role="candidate"):
