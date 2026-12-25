@@ -177,8 +177,9 @@ class PlatformCoreTests(unittest.TestCase):
     def test_telegram_main_menu_has_balanced_two_button_rows_and_site_link(self):
         import main
         rows = main.MAIN_MENU["keyboard"]
-        self.assertEqual(len(rows), 5)
-        self.assertTrue(all(len(row) == 2 for row in rows))
+        self.assertEqual(len(rows), 6)
+        self.assertTrue(all(len(row) == 2 for row in rows[:-1]))
+        self.assertEqual(len(rows[-1]), 1)
         labels = [button["text"] for row in rows for button in row]
         self.assertIn("🌐 Сайт", labels)
         self.assertEqual(main.MENU_COMMANDS["🌐 Сайт"], "/site")
