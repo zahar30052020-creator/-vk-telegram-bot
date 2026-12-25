@@ -834,7 +834,7 @@ def webhook():
         else:
             try:
                 application_id = apply_to_vacancy(user_id, int(parts[0]), parts[1] if len(parts) > 1 else "")
-                send(chat_id, f"Отклик №{application_id} отправлен работодателю.")
+                send(chat_id, f"Отклик №{application_id} отправлен работодателю. При отклике работодатель увидит имя, город, навыки и опыт из вашей анкеты.")
                 recipient = application_employer_recipient(application_id)
                 if recipient:
                     send(recipient["channel_user_id"], f"Новый отклик на вакансию «{recipient['title']}». Посмотреть отклики: /applications")
