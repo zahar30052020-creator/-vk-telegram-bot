@@ -165,6 +165,16 @@ def init_platform_db():
             created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
             UNIQUE(vacancy_id, candidate_user_id)
         );
+        CREATE TABLE IF NOT EXISTS application_messages (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            application_id INTEGER NOT NULL REFERENCES applications(id) ON DELETE CASCADE,
+            sender_user_id INTEGER NOT NULL REFERENCES platform_users(id) ON DELETE CASCADE,
+            body TEXT NOT NULL,
+            read_at TEXT,
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        );
+        CREATE INDEX IF NOT EXISTS idx_application_messages_thread
+            ON application_messages(application_id, created_at);
         CREATE TABLE IF NOT EXISTS moderation_events (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             actor_user_id INTEGER REFERENCES platform_users(id) ON DELETE SET NULL,
@@ -370,6 +380,69 @@ def toggle_saved_vacancy(user_id, vacancy_id):
             (int(user_id), int(vacancy_id)),
         )
         return True
+
+
+def _application_participants(conn, user_id, application_id):
+    row = conn.execute(
+        """SELECT a.id, a.candidate_user_id, e.user_id AS employer_user_id,
+                  v.title, v.city, cp.display_name, e.company_name
+           FROM applications a
+           JOIN vacancies v ON v.id=a.vacancy_id
+           JOIN employer_profiles e ON e.id=v.employer_id
+           JOIN candidate_profiles cp ON cp.user_id=a.candidate_user_id
+           WHERE a.id=?""",
+        (int(application_id),),
+    ).fetchone()
+    if not row or int(user_id) not in (int(row["candidate_user_id"]), int(row["employer_user_id"])):
+        raise ValueError("Переписка недоступна.")
+    return row
+
+
+def send_application_message(user_id, application_id, body):
+    body = (body or "").strip()
+    if not body:
+        raise ValueError("Напишите сообщение.")
+    if len(body) > 2000:
+        raise ValueError("Сообщение не должно превышать 2000 символов.")
+    with connect() as conn:
+        _application_participants(conn, user_id, application_id)
+        cur = conn.execute(
+            """INSERT INTO application_messages(application_id, sender_user_id, body)
+               VALUES (?, ?, ?) RETURNING id""",
+            (int(application_id), int(user_id), body),
+        )
+        return cur.fetchone()["id"]
+
+
+def get_application_messages(user_id, application_id):
+    with connect() as conn:
+        application = _application_participants(conn, user_id, application_id)
+        conn.execute(
+            """UPDATE application_messages SET read_at=CURRENT_TIMESTAMP
+               WHERE application_id=? AND sender_user_id<>? AND read_at IS NULL""",
+            (int(application_id), int(user_id)),
+        )
+        rows = conn.execute(
+            """SELECT m.id, m.sender_user_id, m.body, m.created_at, m.read_at,
+                      CASE WHEN m.sender_user_id=? THEN 'Вы'
+                           WHEN m.sender_user_id=a.candidate_user_id THEN COALESCE(cp.display_name, 'Соискатель')
+                           ELSE COALESCE(e.company_name, 'Работодатель') END AS sender_label
+               FROM application_messages m
+               JOIN applications a ON a.id=m.application_id
+               JOIN vacancies v ON v.id=a.vacancy_id
+               JOIN employer_profiles e ON e.id=v.employer_id
+               JOIN candidate_profiles cp ON cp.user_id=a.candidate_user_id
+               WHERE m.application_id=? ORDER BY m.created_at ASC, m.id ASC LIMIT 200""",
+            (int(user_id), int(application_id)),
+        ).fetchall()
+    return {
+        "application_id": int(application_id),
+        "title": application["title"],
+        "city": application["city"],
+        "candidate_name": application["display_name"],
+        "company_name": application["company_name"],
+        "messages": [dict(row) for row in rows],
+    }
 
 
 def withdraw_web_application(user_id, application_id):
