@@ -931,5 +931,42 @@ class PlatformCoreTests(unittest.TestCase):
         self.assertEqual(platform_core.employer_dashboard(610)["vacancies"]["total"], 1)
 
 
+
+    def test_candidate_can_save_multiple_desired_professions_and_open_to_any(self):
+        account = platform_core.create_web_account(
+            "multi-profession@example.com", "StrongPassword123", "candidate",
+            display_name="Тест", city="Саранск",
+            desired_position="Водитель",
+            desired_positions=["Курьер", "Механик"],
+            open_to_any=True,
+        )
+        profile = platform_core.web_candidate_dashboard(account["user_id"])["profile"]
+        self.assertEqual(profile["desired_positions"], ["Водитель", "Курьер", "Механик"])
+        self.assertEqual(profile["desired_position"], "Водитель")
+        self.assertEqual(profile["open_to_any"], 1)
+        platform_core.update_web_candidate_profile(
+            account["user_id"], "Тест", "Саранск", None, "Вождение",
+            "Опыт 3 года", "private", desired_position="Курьер",
+            desired_positions=["Водитель"], open_to_any=False,
+        )
+        updated = platform_core.web_candidate_dashboard(account["user_id"])["profile"]
+        self.assertEqual(updated["desired_positions"], ["Курьер", "Водитель"])
+        self.assertEqual(updated["open_to_any"], 0)
+
+    def test_candidate_legacy_profession_is_migrated(self):
+        account = platform_core.create_web_account(
+            "legacy-profession@example.com", "StrongPassword123", "candidate",
+            desired_position="Водитель",
+        )
+        profile = platform_core.web_candidate_dashboard(account["user_id"])["profile"]
+        self.assertEqual(profile["desired_positions"], ["Водитель"])
+
+    def test_candidate_must_choose_profession_or_any_job(self):
+        with self.assertRaises(ValueError):
+            platform_core.create_web_account(
+                "empty-profession@example.com", "StrongPassword123", "candidate",
+            )
+
+
 if __name__ == "__main__":
     unittest.main()
