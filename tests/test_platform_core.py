@@ -359,6 +359,37 @@ class PlatformCoreTests(unittest.TestCase):
         self.assertEqual(marked["unread_count"], 2)
         self.assertEqual(platform_core.get_user_notifications(employer["user_id"])["unread_count"], 0)
 
+    def test_saved_search_matches_new_approved_vacancy_and_can_be_deleted(self):
+        candidate = platform_core.create_web_account(
+            "saved-search-user@example.com", "StrongPassword123", "candidate"
+        )
+        search_id = platform_core.save_search(
+            candidate["user_id"], "водитель", "Саранск", 50000
+        )
+        self.assertEqual(len(platform_core.list_saved_searches(candidate["user_id"])), 1)
+        self.assertEqual(
+            platform_core.save_search(candidate["user_id"], "водитель", "Саранск", 50000),
+            search_id
+        )
+        employer = platform_core.create_web_account(
+            "saved-search-employer@example.com", "StrongPassword123", "employer",
+            company_name="Работодатель", contact_name="HR"
+        )
+        employer_id = platform_core.web_employer_dashboard(employer["user_id"])["employer"]["id"]
+        platform_core.verify_employer(999, employer_id)
+        vacancy_id = platform_core.create_web_vacancy(
+            employer["user_id"], "Водитель-экспедитор", "Саранск",
+            "Доставка по городу", 50000, 70000
+        )
+        platform_core.moderate_vacancy(999, vacancy_id, "active")
+        notifications = platform_core.get_user_notifications(candidate["user_id"])
+        self.assertEqual(notifications["unread_count"], 1)
+        self.assertEqual(notifications["items"][0]["notification_type"], "saved_search")
+        platform_core.delete_saved_search(candidate["user_id"], search_id)
+        self.assertEqual(platform_core.list_saved_searches(candidate["user_id"]), [])
+        with self.assertRaises(ValueError):
+            platform_core.delete_saved_search(candidate["user_id"], search_id)
+
     def test_limit_is_bounded(self):
         self.assertEqual(platform_core.list_active_vacancies(limit=500), [])
 
