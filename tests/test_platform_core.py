@@ -173,6 +173,16 @@ class PlatformCoreTests(unittest.TestCase):
         self.assertIn("Заполненность анкеты".encode("utf-8"), response.data)
         self.assertIn("Занятость и график".encode("utf-8"), response.data)
 
+
+    def test_telegram_main_menu_has_balanced_two_button_rows_and_site_link(self):
+        import main
+        rows = main.MAIN_MENU["keyboard"]
+        self.assertEqual(len(rows), 5)
+        self.assertTrue(all(len(row) == 2 for row in rows))
+        labels = [button["text"] for row in rows for button in row]
+        self.assertIn("🌐 Сайт", labels)
+        self.assertEqual(main.MENU_COMMANDS["🌐 Сайт"], "/site")
+
     def test_web_candidate_account_authentication_and_private_profile(self):
         account = platform_core.create_web_account(
             "candidate@example.com", "StrongPassword123", "candidate",
