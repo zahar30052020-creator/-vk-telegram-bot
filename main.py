@@ -21,7 +21,8 @@ from platform_core import (platform_bp, init_platform_db, list_active_vacancies,
     moderate_vacancy, verify_employer, moderation_queue,
     employer_applications, candidate_applications, update_application_status,
     application_employer_recipient, delete_candidate_profile,
-    set_onboarding_flow, get_onboarding_flow, clear_onboarding_flow,\n    candidate_dashboard, employer_dashboard, employer_vacancies,\n    set_candidate_visibility, search_visible_candidates)
+    set_onboarding_flow, get_onboarding_flow, clear_onboarding_flow,
+    candidate_dashboard, employer_dashboard, employer_vacancies,\n    set_candidate_visibility, search_visible_candidates)
 
 app = Flask(__name__)
 app.register_blueprint(platform_bp)
@@ -859,7 +860,7 @@ def webhook():
         step += 1
         if step < len(sequence):
             set_onboarding_flow(user_id, flow_type, step, payload)
-            send(chat_id, sequence[step][1] + "\\n\\n/cancel — отменить заполнение.")
+            send(chat_id, sequence[step][1] + "\n\n/cancel — отменить заполнение.")
             return "ok", 200
         try:
             if flow_type == "candidate":
@@ -882,7 +883,7 @@ def webhook():
             send(chat_id, result, reply_markup=MAIN_MENU)
         except ValueError as error:
             clear_onboarding_flow(user_id)
-            send(chat_id, str(error) + "\\nНачните заново через меню.", reply_markup=MAIN_MENU)
+            send(chat_id, str(error) + "\nНачните заново через меню.", reply_markup=MAIN_MENU)
         return "ok", 200
 
     if command.startswith("/ai"):
@@ -919,29 +920,29 @@ def webhook():
         if candidate["profile"]:
             p = candidate["profile"]
             sections.append(
-                f"\\nСОИСКАТЕЛЬ\\nИмя: {p['display_name']}\\nГород: {p['city']}\\n"
-                f"Желаемая зарплата от: {p['desired_salary_min'] or 'не указана'}\\n"
-                f"Видимость анкеты: {'доступна подтверждённым работодателям' if p['visibility']=='employers' else 'скрыта'}\\n"
-                f"Откликов: {candidate['applications']['total'] or 0} · новых: {candidate['applications']['new_count'] or 0}\\n"
+                f"\nСОИСКАТЕЛЬ\nИмя: {p['display_name']}\nГород: {p['city']}\n"
+                f"Желаемая зарплата от: {p['desired_salary_min'] or 'не указана'}\n"
+                f"Видимость анкеты: {'доступна подтверждённым работодателям' if p['visibility']=='employers' else 'скрыта'}\n"
+                f"Откликов: {candidate['applications']['total'] or 0} · новых: {candidate['applications']['new_count'] or 0}\n"
                 "Изменить видимость: /visibility employers или /visibility private"
             )
         else:
-            sections.append("\\nСОИСКАТЕЛЬ\\nАнкета не создана. Используйте /candidate.")
+            sections.append("\nСОИСКАТЕЛЬ\nАнкета не создана. Используйте /candidate.")
         if employer["employer"]:
             e, v = employer["employer"], employer["vacancies"]
             sections.append(
-                f"\\nРАБОТОДАТЕЛЬ\\nКомпания: {e['company_name']}\\nПроверка: {e['verification_status']}\\n"
-                f"Вакансий: {v['total'] or 0} · активных: {v['active_count'] or 0} · на проверке: {v['pending_count'] or 0}\\n"
-                f"Откликов всего: {employer['applications']}\\nМои вакансии: /myvacancies\\nОтклики: /applications"
+                f"\nРАБОТОДАТЕЛЬ\nКомпания: {e['company_name']}\nПроверка: {e['verification_status']}\n"
+                f"Вакансий: {v['total'] or 0} · активных: {v['active_count'] or 0} · на проверке: {v['pending_count'] or 0}\n"
+                f"Откликов всего: {employer['applications']}\nМои вакансии: /myvacancies\nОтклики: /applications"
             )
         else:
-            sections.append("\\nРАБОТОДАТЕЛЬ\\nРегистрация не выполнена. Используйте /employer.")
-        send(chat_id, "\\n".join(sections), reply_markup=MAIN_MENU)
+            sections.append("\nРАБОТОДАТЕЛЬ\nРегистрация не выполнена. Используйте /employer.")
+        send(chat_id, "\n".join(sections), reply_markup=MAIN_MENU)
 
     elif command.startswith("/visibility"):
         parts = command.split(maxsplit=1)
         if len(parts) != 2 or parts[1] not in {"private", "employers"}:
-            send(chat_id, "Настройки видимости анкеты:\\n/visibility private — скрыть анкету\\n/visibility employers — разрешить просмотр подтверждённым работодателям.")
+            send(chat_id, "Настройки видимости анкеты:\n/visibility private — скрыть анкету\n/visibility employers — разрешить просмотр подтверждённым работодателям.")
         else:
             try:
                 visibility = set_candidate_visibility(user_id, parts[1])
@@ -955,8 +956,8 @@ def webhook():
             send(chat_id, "Вакансий пока нет. Создать: /newvacancy")
         else:
             for item in items:
-                salary = f"\\nЗарплата: {item['salary_min'] or '—'}–{item['salary_max'] or '—'} ₽"
-                send(chat_id, f"ВАКАНСИЯ #{item['id']} · {item['title']}\\n{item['city']} · статус: {item['status']}\\nОткликов: {item['applications']}{salary}")
+                salary = f"\nЗарплата: {item['salary_min'] or '—'}–{item['salary_max'] or '—'} ₽"
+                send(chat_id, f"ВАКАНСИЯ #{item['id']} · {item['title']}\n{item['city']} · статус: {item['status']}\nОткликов: {item['applications']}{salary}")
 
     elif command.startswith("/findcandidates"):
         city = command[len("/findcandidates"):].strip()
@@ -966,7 +967,7 @@ def webhook():
                 send(chat_id, "Подходящих открытых анкет пока нет. Поиск показывает только анкеты, владельцы которых сами разрешили просмотр.")
             else:
                 for item in items:
-                    send(chat_id, f"{item['display_name']} · {item['city']}\\nЖелаемая зарплата от: {item['desired_salary_min'] or 'не указана'} ₽\\nНавыки: {item['skills_text'] or 'не указаны'}\\nОпыт: {item['experience_text'] or 'не указан'}\\nКонтакты скрыты; общение начинайте через отклик на вакансию.")
+                    send(chat_id, f"{item['display_name']} · {item['city']}\nЖелаемая зарплата от: {item['desired_salary_min'] or 'не указана'} ₽\nНавыки: {item['skills_text'] or 'не указаны'}\nОпыт: {item['experience_text'] or 'не указан'}\nКонтакты скрыты; общение начинайте через отклик на вакансию.")
         except ValueError as error:
             send(chat_id, str(error))
 
