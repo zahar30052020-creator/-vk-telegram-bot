@@ -343,7 +343,7 @@ def public_web_group_search(query):
         "https://html.duckduckgo.com/html/",
         params={"q": f"site:vk.com {query} сообщество"},
         headers={"User-Agent": "Mozilla/5.0"},
-        timeout=20
+        timeout=8
     )
     response.raise_for_status()
 
@@ -384,7 +384,7 @@ def send_public_web_results(chat_id, terms):
     links = []
     seen = set()
 
-    for query in terms:
+    for number, query in enumerate(terms, start=1):
         try:
             for url in public_web_group_search(query):
                 if url not in seen:
@@ -392,12 +392,14 @@ def send_public_web_results(chat_id, terms):
                     links.append((query, url))
                 if len(links) >= 30:
                     break
-        except Exception:
-            pass
-
+        except Exception as error:
+            send(chat_id, f"Открытый поиск {number}/{len(terms)}: поисковик не ответил на запрос «{query}».")
+        
         if len(links) >= 30:
             break
-        time.sleep(0.5)
+        if number % 3 == 0 or number == len(terms):
+            send(chat_id, f"Открытый поиск: обработано {number}/{len(terms)} запросов, найдено ссылок: {len(links)}")
+        time.sleep(0.2)
 
     if not links:
         send(
