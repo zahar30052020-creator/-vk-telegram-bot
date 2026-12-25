@@ -9,6 +9,7 @@
     const vacancies = root.querySelector("[data-profession-vacancies]");
     if (!input || !value || !options) return;
     let timer = null;
+    let hoverTimer = null;
     let requestId = 0;
     let activeIndex = -1;
     const initial = value.value.trim();
@@ -125,13 +126,24 @@
       }
     }
     input.addEventListener("focus", () => {
+      // Keep the list collapsed on focus; suggestions appear after typing or delayed hover.
+    });
+    input.addEventListener("pointerenter", () => {
       const query = input.value.trim();
-      if (query.length) search(query);
+      if (!query) return;
+      clearTimeout(hoverTimer);
+      hoverTimer = setTimeout(() => {
+        if (input.matches(":hover") && input.value.trim()) search(input.value.trim());
+      }, 350);
+    });
+    input.addEventListener("pointerleave", () => {
+      clearTimeout(hoverTimer);
     });
     input.addEventListener("input", () => {
       value.value = "";
       if (hint) hint.textContent = "Выберите один вариант из списка — произвольный текст не сохранится.";
       clearTimeout(timer);
+      clearTimeout(hoverTimer);
       const query = input.value.trim();
       if (!query) {
         closeOptions();
