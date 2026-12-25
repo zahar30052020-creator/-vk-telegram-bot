@@ -11,7 +11,7 @@ import requests
 import threading
 import time
 
-from flask import Flask, request, redirect, session, render_template
+from flask import Flask, request, redirect, session, render_template, send_from_directory
 from html.parser import HTMLParser
 from urllib.parse import urlencode, urlparse, parse_qs, unquote
 
@@ -31,7 +31,7 @@ from platform_core import (platform_bp, init_platform_db, list_active_vacancies,
     web_candidate_dashboard, create_web_vacancy, web_employer_dashboard,
     web_update_application_status, get_active_vacancy, withdraw_web_application,
     send_application_message, get_application_messages, web_update_vacancy_status,
-    confirm_vacancy_freshness, report_vacancy, list_vacancy_reports, resolve_vacancy_report, get_user_notifications, save_search, list_saved_searches, delete_saved_search, search_web_visible_candidates, create_candidate_invitation, respond_to_candidate_invitation, get_web_vacancy_for_edit, update_web_vacancy_details)
+    confirm_vacancy_freshness, report_vacancy, list_vacancy_reports, resolve_vacancy_report, get_user_notifications, save_search, list_saved_searches, delete_saved_search, search_web_visible_candidates, create_candidate_invitation, respond_to_candidate_invitation, get_web_vacancy_for_edit, update_web_vacancy_details, match_vacancies_for_candidate, match_candidates_for_employer)
 
 app = Flask(__name__)
 app.register_blueprint(platform_bp)
@@ -676,7 +676,8 @@ MAIN_MENU = {
         [{"text": "🏢 Компания"}, {"text": "➕ Вакансия"}],
         [{"text": "📨 Отклики"}, {"text": "📥 Входящие"}],
         [{"text": "📊 Кабинет"}, {"text": "🔍 Кандидаты"}],
-        [{"text": "🌐 Сайт"}, {"text": "🤖 Помощник"}]
+        [{"text": "🌐 Сайт"}, {"text": "🤝 Подбор"}],
+        [{"text": "🤖 Помощник"}]
     ],
     "resize_keyboard": True,
     "is_persistent": True,
@@ -694,6 +695,7 @@ MENU_COMMANDS = {
     "📊 Кабинет": "/cabinet",
     "🔍 Кандидаты": "/findcandidates",
     "🌐 Сайт": "/site",
+    "🤝 Подбор": "/matches",
     "🤖 Помощник": "/ai"
 }
 
@@ -1289,6 +1291,14 @@ def callback():
         return "Ошибка соединения с VK."
 
 
+@app.get("/sw.js")
+def service_worker():
+    response = send_from_directory("static", "sw.js", mimetype="application/javascript")
+    response.headers["Service-Worker-Allowed"] = "/"
+    response.headers["Cache-Control"] = "no-cache"
+    return response
+
+
 @app.route("/webhook", methods=["POST"])
 def webhook():
     webhook_secret = os.environ.get("TELEGRAM_WEBHOOK_SECRET", "")
@@ -1312,6 +1322,43 @@ def webhook():
 
     if command == "/site":
         send(chat_id, "Откройте «Работа рядом»: https://vk-telegram-bot-r7cg.onrender.com", reply_markup=MAIN_MENU)
+        return "ok", 200
+
+    if command.startswith("/matches"):
+        try:
+            candidate_results = match_vacancies_for_candidate(user_id)
+            if candidate_results:
+                lines = ["Подходящие вакансии по вашей анкете:", "Подбор сейчас учитывает город, зарплату и совпадение слов в навыках/опыте."]
+                for item in candidate_results:
+                    salary = f" · до {item['salary_max']} ₽" if item.get("salary_max") else ""
+                    lines.append(f"\n{item['title']} — {item.get('city') or 'город не указан'}{salary}\nПочему подходит: {', '.join(item['match_reasons'])}\nОтклик: /apply {item['id']}")
+                send(chat_id, "\n".join(lines)[:3900], reply_markup=MAIN_MENU)
+            else:
+                employer_results = match_candidates_for_employer(user_id)
+                if not employer_results:
+                    send(chat_id, "Пока нет подходящих открытых анкет. Поиск учитывает только соискателей, которые разрешили показывать анкету.")
+                else:
+                    lines = ["Кандидаты, которые могут подойти к вашим активным вакансиям:"]
+                    for item in employer_results:
+                        lines.append(f"\n{item['display_name']} · {item['city']}\nВакансия: {item['vacancy_title']}\nПочему подходит: {', '.join(item['match_reasons'])}")
+                    send(chat_id, "\n".join(lines)[:3900], reply_markup=MAIN_MENU)
+        except ValueError as error:
+            send(chat_id, str(error), reply_markup=MAIN_MENU)
+        return "ok", 200
+
+    if command.startswith("/matchcandidates"):
+        city = command[len("/matchcandidates"):].strip()
+        try:
+            items = match_candidates_for_employer(user_id, city=city)
+            if not items:
+                send(chat_id, "Совпадений пока нет. Проверьте город и видимость анкет соискателей.")
+            else:
+                lines = ["Подходящие анкеты (контакты закрыты):"]
+                for item in items:
+                    lines.append(f"\n{item['display_name']} · {item['city']}\nВакансия: {item['vacancy_title']}\nСовпадения: {', '.join(item['match_reasons'])}")
+                send(chat_id, "\n".join(lines)[:3900])
+        except ValueError as error:
+            send(chat_id, str(error))
         return "ok", 200
 
     document = message.get("document")
