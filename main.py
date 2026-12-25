@@ -22,7 +22,8 @@ from platform_core import (platform_bp, init_platform_db, list_active_vacancies,
     employer_applications, candidate_applications, update_application_status,
     application_employer_recipient, delete_candidate_profile,
     set_onboarding_flow, get_onboarding_flow, clear_onboarding_flow,
-    candidate_dashboard, employer_dashboard, employer_vacancies,\n    set_candidate_visibility, search_visible_candidates)
+    candidate_dashboard, employer_dashboard, employer_vacancies,
+    set_candidate_visibility, search_visible_candidates)
 
 app = Flask(__name__)
 app.register_blueprint(platform_bp)
