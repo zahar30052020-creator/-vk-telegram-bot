@@ -44,6 +44,29 @@ app.config.update(
     PERMANENT_SESSION_LIFETIME=60 * 60 * 24 * 14,
 )
 
+_registration_attempts = {}
+_registration_attempts_lock = threading.Lock()
+
+def registration_rate_limited():
+    """Basic per-IP registration throttle; detailed identity checks remain separate."""
+    ip = request.remote_addr or "unknown"
+    now = time.time()
+    with _registration_attempts_lock:
+        recent = [stamp for stamp in _registration_attempts.get(ip, []) if now - stamp < 3600]
+        if len(recent) >= 8:
+            _registration_attempts[ip] = recent
+            return True
+        recent.append(now)
+        _registration_attempts[ip] = recent
+        if len(_registration_attempts) > 5000:
+            for key in list(_registration_attempts):
+                kept = [stamp for stamp in _registration_attempts[key] if now - stamp < 3600]
+                if kept:
+                    _registration_attempts[key] = kept
+                else:
+                    _registration_attempts.pop(key, None)
+    return False
+
 TOKEN = os.environ.get("BOT_TOKEN")
 API = f"https://api.telegram.org/bot{TOKEN}"
 
@@ -828,6 +851,13 @@ def web_register():
     if request.method == "POST":
         if not valid_csrf():
             return "Форма устарела. Обновите страницу и попробуйте снова.", 400
+        started_at = session.pop("registration_started_at", 0)
+        if request.form.get("website", "").strip() or not started_at or time.time() - float(started_at) < 2:
+            session["registration_started_at"] = time.time()
+            return render_template("register.html", error="Не удалось проверить отправку формы. Обновите страницу и попробуйте ещё раз.", csrf_token=csrf_token()), 400
+        if registration_rate_limited():
+            session["registration_started_at"] = time.time()
+            return render_template("register.html", error="Слишком много попыток регистрации с этого подключения. Попробуйте позже.", csrf_token=csrf_token()), 429
         role = request.form.get("role", "candidate")
         password = request.form.get("password", "")
         if password != request.form.get("password_confirm", ""):
@@ -865,6 +895,7 @@ def web_register():
                 return redirect("/account", code=303)
             except ValueError as exc:
                 error = str(exc)
+    session["registration_started_at"] = time.time()
     return render_template("register.html", error=error, csrf_token=csrf_token())
 
 
