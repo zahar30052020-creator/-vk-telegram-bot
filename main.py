@@ -1,9 +1,12 @@
+
 import os
 import base64
 import hashlib
 import secrets
 import sqlite3
 import requests
+import threading
+import time
 
 from flask import Flask, request, redirect, session
 from urllib.parse import urlencode
@@ -19,12 +22,39 @@ VK_REDIRECT_URI = "https://vk-telegram-bot-r7cg.onrender.com/callback"
 VK_AUTHORIZE_URL = "https://id.vk.ru/authorize"
 VK_TOKEN_URL = "https://id.vk.ru/oauth2/auth"
 VK_API = "https://api.vk.com/method/"
+VK_VERSION = "5.199"
 
-DB = "/tmp/vk_bot.db"
+DB = os.environ.get("DB_PATH", "/tmp/vk_bot.db")
+
+SEARCH_TERMS = [
+    "объявления",
+    "доска объявлений",
+    "барахолка",
+    "куплю продам",
+    "подслушано",
+    "город",
+    "наш город",
+    "район",
+    "новости города",
+    "работа",
+    "вакансии",
+    "работа вакансии",
+    "услуги",
+    "частные объявления",
+    "мамочки",
+    "студенты",
+    "авто",
+    "недвижимость",
+    "попутчики",
+    "знакомства"
+]
+
+search_lock = threading.Lock()
 
 
 def db():
     conn = sqlite3.connect(DB)
+
     conn.execute("""
         CREATE TABLE IF NOT EXISTS vk_tokens (
             id INTEGER PRIMARY KEY,
@@ -32,6 +62,7 @@ def db():
             refresh_token TEXT
         )
     """)
+
     conn.execute("""
         CREATE TABLE IF NOT EXISTS groups_db (
             group_id INTEGER PRIMARY KEY,
@@ -41,9 +72,33 @@ def db():
             city TEXT,
             activity TEXT,
             can_post INTEGER,
-            query TEXT
+            query TEXT,
+            wall INTEGER DEFAULT -1,
+            is_closed INTEGER DEFAULT -1,
+            community_type TEXT DEFAULT '',
+            publication_status TEXT DEFAULT 'unknown'
         )
     """)
+
+    columns = {
+        row[1] for row in conn.execute(
+            "PRAGMA table_info(groups_db)"
+        ).fetchall()
+    }
+
+    additions = {
+        "wall": "INTEGER DEFAULT -1",
+        "is_closed": "INTEGER DEFAULT -1",
+        "community_type": "TEXT DEFAULT ''",
+        "publication_status": "TEXT DEFAULT 'unknown'"
+    }
+
+    for name, definition in additions.items():
+        if name not in columns:
+            conn.execute(
+                f"ALTER TABLE groups_db ADD COLUMN {name} {definition}"
+            )
+
     conn.commit()
     return conn
 
@@ -68,85 +123,280 @@ def get_token():
     return row[0] if row else None
 
 
-def vk_search(query):
+def vk_request(method, params):
     token = get_token()
+
     if not token:
         raise Exception("Сначала подключи VK командой /login.")
 
+    params = dict(params)
+    params["access_token"] = token
+    params["v"] = VK_VERSION
+
+    response = requests.get(
+        VK_API + method,
+        params=params,
+        timeout=30
+    )
+
+    result = response.json()
+
+    if "error" in result:
+        error = result["error"]
+        code = error.get("error_code")
+        message = error.get("error_msg", "Ошибка VK")
+
+        if code == 5:
+            raise Exception(
+                "Токен VK недействителен или истёк. "
+                "Подключи VK заново командой /login."
+            )
+
+        if code in (6, 9, 29):
+            raise Exception(
+                "VK ограничил частоту запросов. "
+                "Попробуй повторить поиск позже."
+            )
+
+        raise Exception(f"VK: {message}")
+
+    return result.get("response", {})
+
+
+def city_name(group):
+    city = group.get("city")
+
+    if isinstance(city, dict):
+        return city.get("title", "")
+
+    if isinstance(city, str):
+        return city
+
+    return ""
+
+
+def get_group_details(group_ids):
+    result = []
+
+    for start in range(0, len(group_ids), 500):
+        batch = group_ids[start:start + 500]
+
+        data = vk_request(
+            "groups.getById",
+            {
+                "group_ids": ",".join(str(x) for x in batch),
+                "fields": (
+                    "wall,is_closed,type,members_count,"
+                    "city,activity,can_post,description"
+                )
+            }
+        )
+
+        if isinstance(data, dict):
+            data = data.get("groups", data.get("items", []))
+
+        if isinstance(data, list):
+            result.extend(data)
+
+        time.sleep(0.35)
+
+    return result
+
+
+def publication_status(group):
+    wall = group.get("wall", -1)
+    can_post = group.get("can_post", -1)
+    closed = group.get("is_closed", -1)
+
+    if closed != 0:
+        return "Не подходит: сообщество закрыто или статус неизвестен"
+
+    if wall != 1:
+        return "Не подходит: стена не открыта для прямых записей"
+
+    if can_post != 1:
+        return "Не подходит: VK не подтвердил право публикации"
+
+    return (
+        "КАНДИДАТ: открытая стена и публикация разрешена настройками. "
+        "Отсутствие премодерации нужно проверить вручную."
+    )
+
+
+def save_groups(groups, query):
     conn = db()
-    found = 0
+    saved = 0
+
+    for group in groups:
+        group_id = group.get("id")
+
+        if not group_id:
+            continue
+
+        screen_name = group.get("screen_name")
+
+        url = (
+            "https://vk.com/" + screen_name
+            if screen_name
+            else f"https://vk.com/club{group_id}"
+        )
+
+        can_post = group.get("can_post", -1)
+        wall = group.get("wall", -1)
+        closed = group.get("is_closed", -1)
+
+        status = publication_status(group)
+
+        conn.execute("""
+            INSERT OR REPLACE INTO groups_db
+            (
+                group_id, name, url, members, city,
+                activity, can_post, query, wall,
+                is_closed, community_type, publication_status
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """, (
+            group_id,
+            group.get("name", ""),
+            url,
+            group.get("members_count", 0),
+            city_name(group),
+            group.get("activity", ""),
+            can_post,
+            query,
+            wall,
+            closed,
+            group.get("type", ""),
+            status
+        ))
+
+        saved += 1
+
+    conn.commit()
+    conn.close()
+    return saved
+
+
+def vk_search_one(query):
+    found = {}
 
     for offset in range(0, 1000, 100):
-        response = requests.get(
-            VK_API + "groups.search",
-            params={
+        data = vk_request(
+            "groups.search",
+            {
                 "q": query,
                 "type": "group",
+                "country_id": 1,
                 "sort": 6,
                 "count": 100,
                 "offset": offset,
-                "fields": "members_count,city,activity,can_post",
-                "access_token": token,
-                "v": "5.199"
-            },
-            timeout=25
-        ).json()
+                "fields": (
+                    "members_count,city,activity,can_post"
+                )
+            }
+        )
 
-        if "error" in response:
-            raise Exception(response["error"].get("error_msg", "Ошибка VK"))
-
-        items = response.get("response", {}).get("items", [])
+        items = data.get("items", [])
 
         if not items:
             break
 
         for group in items:
-            group_id = group["id"]
-            screen_name = group.get("screen_name")
-            url = (
-                "https://vk.com/" + screen_name
-                if screen_name
-                else f"https://vk.com/club{group_id}"
-            )
-
-            city = group.get("city", {}).get("title", "")
-            can_post = group.get("can_post")
-
-            conn.execute("""
-                INSERT OR REPLACE INTO groups_db
-                (group_id, name, url, members, city, activity, can_post, query)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-            """, (
-                group_id,
-                group.get("name", ""),
-                url,
-                group.get("members_count", 0),
-                city,
-                group.get("activity", ""),
-                can_post if can_post is not None else -1,
-                query
-            ))
-            found += 1
-
-        conn.commit()
+            found[group["id"]] = query
 
         if len(items) < 100:
             break
 
-    conn.close()
+        time.sleep(0.35)
+
     return found
 
 
+def search_worker(chat_id, terms):
+    if not search_lock.acquire(blocking=False):
+        send(chat_id, "Поиск уже выполняется. Дождись его завершения.")
+        return
+
+    try:
+        send(
+            chat_id,
+            "Начинаю поиск сообществ по России. "
+            "Проверяю настройки стен. Это может занять несколько минут."
+        )
+
+        all_groups = {}
+
+        for number, query in enumerate(terms, start=1):
+            try:
+                found = vk_search_one(query)
+
+                for group_id, source_query in found.items():
+                    all_groups[group_id] = source_query
+
+                send(
+                    chat_id,
+                    f"Запрос {number}/{len(terms)}: {query}. "
+                    f"Найдено уникальных сообществ: {len(all_groups)}"
+                )
+
+            except Exception as error:
+                send(chat_id, f"Запрос «{query}»: {error}")
+
+            time.sleep(0.35)
+
+        if not all_groups:
+            send(chat_id, "Сообщества не найдены.")
+            return
+
+        ids = list(all_groups.keys())
+        details = get_group_details(ids)
+
+        saved = 0
+        candidates = 0
+
+        for group in details:
+            source_query = all_groups.get(group.get("id"), "")
+            saved += save_groups([group], source_query)
+
+            if (
+                group.get("is_closed") == 0
+                and group.get("wall") == 1
+                and group.get("can_post") == 1
+            ):
+                candidates += 1
+
+        send(
+            chat_id,
+            "Поиск завершён.\n\n"
+            f"Найдено уникальных сообществ: {len(all_groups)}\n"
+            f"Получено подробных карточек: {len(details)}\n"
+            f"Сохранено в базе: {saved}\n"
+            f"Кандидатов с открытой стеной: {candidates}\n\n"
+            "Важно: кандидат ещё не означает, что запись "
+            "публикуется без премодерации.\n"
+            "Команда /database покажет результаты."
+        )
+
+    except Exception as error:
+        send(chat_id, f"Ошибка поиска: {error}")
+
+    finally:
+        search_lock.release()
+
+
 def send(chat_id, text):
-    requests.post(
-        f"{API}/sendMessage",
-        json={
-            "chat_id": chat_id,
-            "text": text,
-            "disable_web_page_preview": True
-        },
-        timeout=15
-    )
+    try:
+        requests.post(
+            f"{API}/sendMessage",
+            json={
+                "chat_id": chat_id,
+                "text": text,
+                "disable_web_page_preview": True
+            },
+            timeout=20
+        )
+    except Exception:
+        pass
 
 
 @app.route("/")
@@ -157,11 +407,13 @@ def home():
 @app.route("/login")
 def login():
     verifier = secrets.token_urlsafe(64)
+
     challenge = base64.urlsafe_b64encode(
         hashlib.sha256(verifier.encode()).digest()
     ).decode().rstrip("=")
 
     state = secrets.token_urlsafe(32)
+
     session["verifier"] = verifier
     session["state"] = state
 
@@ -174,7 +426,9 @@ def login():
         "code_challenge_method": "S256"
     }
 
-    return redirect(VK_AUTHORIZE_URL + "?" + urlencode(params))
+    return redirect(
+        VK_AUTHORIZE_URL + "?" + urlencode(params)
+    )
 
 
 @app.route("/callback")
@@ -198,7 +452,9 @@ def callback():
 
     try:
         result = requests.post(
-            VK_TOKEN_URL, data=data, timeout=20
+            VK_TOKEN_URL,
+            data=data,
+            timeout=20
         ).json()
 
         if "access_token" not in result:
@@ -208,8 +464,13 @@ def callback():
             result["access_token"],
             result.get("refresh_token", "")
         )
+
         session.clear()
-        return "Авторизация VK успешна! Можно вернуться в Telegram."
+
+        return (
+            "Авторизация VK успешна! "
+            "Можно вернуться в Telegram."
+        )
 
     except Exception:
         return "Ошибка соединения с VK."
@@ -219,20 +480,23 @@ def callback():
 def webhook():
     data = request.get_json(silent=True) or {}
     message = data.get("message", {})
+
     chat_id = message.get("chat", {}).get("id")
-    command = message.get("text", "").strip()
+    command = (message.get("text") or "").strip()
 
     if not chat_id:
         return "ok", 200
 
     if command.startswith("/start"):
-        reply = (
-            "Бот для поиска сообществ VK.\n\n"
+        send(
+            chat_id,
+            "Бот для поиска VK-сообществ по России.\n\n"
             "/login — подключить VK\n"
-            "/search запрос — искать сообщества\n"
-            "/database — показать базу"
+            "/search — широкий поиск по всем тематикам\n"
+            "/search слово — поиск по своему запросу\n"
+            "/database — показать базу\n"
+            "/candidates — показать подходящие по настройкам группы"
         )
-        send(chat_id, reply)
 
     elif command.startswith("/login"):
         send(
@@ -244,62 +508,93 @@ def webhook():
     elif command.startswith("/search"):
         query = command[len("/search"):].strip()
 
-        if not query:
-            send(
-                chat_id,
-                "Напиши запрос после команды.\n"
-                "Например: /search работа курьер"
-            )
-        else:
-            send(chat_id, f"Ищу сообщества по запросу: {query}")
+        terms = [query] if query else SEARCH_TERMS
 
-            try:
-                count = vk_search(query)
-                send(
-                    chat_id,
-                    f"Поиск завершён. Найдено и сохранено: {count} сообществ.\n"
-                    "Команда /database покажет результаты."
-                )
-            except Exception as error:
-                send(chat_id, f"Ошибка поиска: {error}")
+        thread = threading.Thread(
+            target=search_worker,
+            args=(chat_id, terms),
+            daemon=True
+        )
+        thread.start()
 
-    elif command.startswith("/database"):
+    elif command.startswith("/candidates"):
         conn = db()
+
         rows = conn.execute("""
-            SELECT name, url, members, city, can_post
+            SELECT name, url, members, city, activity
             FROM groups_db
+            WHERE wall=1
+              AND can_post=1
+              AND is_closed=0
             ORDER BY members DESC
-            LIMIT 10
+            LIMIT 30
         """).fetchall()
+
         conn.close()
 
         if not rows:
-            send(chat_id, "База пока пуста. Используй /search работа")
+            send(
+                chat_id,
+                "Кандидатов пока нет. Сначала запусти /search."
+            )
         else:
-            for name, url, members, city, can_post in rows:
-                if can_post == 1:
-                    status = "Публикация разрешена настройками; модерация не проверена"
-                elif can_post == 0:
-                    status = "Публикация закрыта"
-                else:
-                    status = "Возможность публикации неизвестна"
+            for name, url, members, city, activity in rows:
+                send(
+                    chat_id,
+                    f"{name}\n{url}\n"
+                    f"Участников: {members}\n"
+                    f"Город: {city or 'не указан'}\n"
+                    f"Активность: {activity or 'не указана'}\n"
+                    "Статус: кандидат, нужна ручная проверка."
+                )
+
+    elif command.startswith("/database"):
+        conn = db()
+
+        rows = conn.execute("""
+            SELECT name, url, members, city,
+                   can_post, wall, is_closed,
+                   publication_status
+            FROM groups_db
+            ORDER BY members DESC
+            LIMIT 20
+        """).fetchall()
+
+        conn.close()
+
+        if not rows:
+            send(
+                chat_id,
+                "База пока пуста. Используй /search."
+            )
+        else:
+            for row in rows:
+                name, url, members, city, can_post, wall, closed, status = row
 
                 send(
                     chat_id,
                     f"{name}\n{url}\n"
                     f"Участников: {members}\n"
                     f"Город: {city or 'не указан'}\n"
+                    f"can_post: {can_post}\n"
+                    f"wall: {wall}\n"
+                    f"Закрытая группа: {closed}\n"
                     f"{status}"
                 )
 
     else:
-        send(chat_id, "Используй /start, /login, /search или /database")
+        send(
+            chat_id,
+            "Используй /start, /login, /search, "
+            "/database или /candidates."
+        )
 
     return "ok", 200
 
 
 if __name__ == "__main__":
     db().close()
+
     app.run(
         host="0.0.0.0",
         port=int(os.environ.get("PORT", 10000))
