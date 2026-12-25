@@ -67,13 +67,13 @@ def _interpret(query, role):
         "keywords — 2–6 наиболее важных слов/фраз для поиска по тексту анкеты или вакансии."
     )
     raw = ask_assistant(
-        "Роль: " + role + "\\nПоисковый запрос пользователя: " + query,
+        instructions + "\nРоль: " + role + "\nПоисковый запрос пользователя: " + query,
         role="candidate" if role == "candidate" else "employer",
     )
     # The helper's safety instructions remain active; the extraction contract is explicit.
     text = raw.strip()
     if text.startswith("```"):
-        text = re.sub(r"^\`\`\`(?:json)?\\s*|\\s*\`\`\`$", "", text, flags=re.I)
+        text = re.sub(r"^```(?:json)?\s*|\s*```$", "", text, flags=re.I)
     start, end = text.find("{"), text.rfind("}")
     if start < 0 or end <= start:
         raise AssistantUnavailable("ИИ не смог структурировать запрос. Попробуйте уточнить профессию и город.")
@@ -117,8 +117,10 @@ def ai_search():
             error = "Опишите, какую работу ищете или какого сотрудника хотите найти."
         elif _limited(request.remote_addr or "unknown"):
             error = "Слишком много запросов подряд. Подождите несколько минут."
-        elif role == "employer" and (not account or account.get("role") != "employer"):
+        elif role == "employer" and not account:
             return redirect("/signin?next=/ai-search%3Frole%3Demployer", code=303)
+        elif role == "employer" and account.get("role") != "employer":
+            error = "Этот режим доступен из кабинета работодателя."
         else:
             filters = {"keywords": query, "city": city, "employment_type": employment_type}
             try:
