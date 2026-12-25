@@ -18,7 +18,7 @@ from platform_core import (platform_bp, init_platform_db, list_active_vacancies,
     save_candidate, save_employer, create_vacancy, apply_to_vacancy,
     moderate_vacancy, verify_employer, moderation_queue,
     employer_applications, candidate_applications, update_application_status,
-    application_employer_recipient)
+    application_employer_recipient, delete_candidate_profile)
 
 app = Flask(__name__)
 app.register_blueprint(platform_bp)
@@ -780,6 +780,16 @@ def webhook():
     elif command.startswith("/platform"):
         send(chat_id, "Платформа «Работа рядом» подключена.\nКаталог вакансий: /jobs\nПроверка сервиса: /platform/health")
 
+    elif command.startswith("/myid"):
+        send(chat_id, f"Ваш Telegram ID: {user_id}. Для доступа к администрированию его нужно добавить в ADMIN_TELEGRAM_IDS на сервере.")
+
+    elif command.startswith("/deletecandidate"):
+        if command.strip() == "/deletecandidate CONFIRM":
+            delete_candidate_profile(user_id)
+            send(chat_id, "Анкета соискателя и связанные отклики удалены.")
+        else:
+            send(chat_id, "Чтобы удалить анкету и все связанные отклики, отправьте: /deletecandidate CONFIRM")
+
     elif command.startswith("/candidate"):
         parts = [part.strip() for part in command[len("/candidate"):].split("|")]
         if len(parts) < 2 or not parts[0] or not parts[1]:
@@ -868,7 +878,7 @@ def webhook():
                 send(chat_id, "Очередь модерации пуста.")
             else:
                 for item in queue:
-                    send(chat_id, f"Вакансия #{item['id']}: {item['title']}\n{item['company_name'] or 'Компания не указана'} · {item['city']}\nРаботодатель: {item['verification_status']}\n/verify {item['id']} — подтвердить работодателя\n/approve {item['id']} — опубликовать после проверки\n/reject {item['id']} — отклонить")
+                    send(chat_id, f"Вакансия #{item['id']}: {item['title']}\n{item['company_name'] or 'Компания не указана'} · {item['city']}\nРаботодатель: {item['verification_status']}\n/verify {item['employer_id']} — подтвердить работодателя\n/approve {item['id']} — опубликовать после проверки\n/reject {item['id']} — отклонить")
 
     elif command.startswith("/verify"):
         if not is_admin:
@@ -899,7 +909,9 @@ def webhook():
             "Работа рядом — единая платформа вакансий и поиска работы.\n\n"
             "/jobs [город] — посмотреть опубликованные вакансии\n"
             "/platform — информация о платформе\n"
+            "/myid — показать ваш Telegram ID\n"
             "/candidate — создать анкету соискателя\n"
+            "/deletecandidate CONFIRM — удалить анкету и отклики\n"
             "/employer — регистрация работодателя\n"
             "/newvacancy — подать вакансию на проверку\n"
             "/apply ID — откликнуться на вакансию\n"
