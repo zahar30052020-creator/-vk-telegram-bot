@@ -804,6 +804,56 @@ class PlatformCoreTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             platform_core.delete_saved_search(candidate["user_id"], search_id)
 
+    def test_shift_work_is_searchable_by_employment_type_and_schedule(self):
+        with platform_core.connect() as conn:
+            conn.execute(
+                "INSERT INTO vacancies (title, city, description, schedule, employment_type, status) VALUES (?, ?, ?, ?, ?, ?)",
+                ("Электромонтажник", "Сургут", "Работа на промышленном объекте", "Вахтовый метод 60/30", "Вахта", "active"),
+            )
+        found = platform_core.list_active_vacancies(query="вахта", limit=10)
+        self.assertEqual(len(found), 1)
+        self.assertEqual(found[0]["employment_type"], "Вахта")
+        self.assertEqual(found[0]["schedule"], "Вахтовый метод 60/30")
+
+    def test_military_recruitment_terms_are_blocked_from_web_vacancies(self):
+        employer = platform_core.create_web_account(
+            "restricted-employer@example.com", "strong-password-123", "employer",
+            company_name="ООО Проверка", contact_name="Иван",
+        )
+        with platform_core.connect() as conn:
+            employer_id = conn.execute(
+                "SELECT id FROM employer_profiles WHERE user_id=?", (employer["user_id"],)
+            ).fetchone()["id"]
+        platform_core.verify_employer("test-admin", employer_id)
+        with self.assertRaisesRegex(ValueError, "не принимаются"):
+            platform_core.create_web_vacancy(
+                employer["user_id"], "Оператор ПВО", "Москва",
+                "Служба по контракту, набор на должность.",
+            )
+        self.assertTrue(platform_core.is_restricted_military_recruitment(
+            "Специалист", "Вакансия связана с СВО"
+        ))
+        self.assertFalse(platform_core.is_restricted_military_recruitment(
+            "Водитель погрузчика", "Вахта 30/30, жильё предоставляется."
+        ))
+
+    def test_candidate_resume_print_page_is_private_and_renders(self):
+        account = platform_core.create_web_account(
+            "resume@example.com", "strong-password-123", "candidate",
+            display_name="Мария Иванова", city="Саранск",
+            desired_position="Бухгалтер",
+        )
+        import main
+        client = main.app.test_client()
+        self.assertEqual(client.get("/candidate/resume").status_code, 303)
+        with client.session_transaction() as sess:
+            sess["web_user_id"] = account["user_id"]
+            sess["web_role"] = "candidate"
+        response = client.get("/candidate/resume")
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("Сохранить как PDF".encode("utf-8"), response.data)
+        self.assertIn("Мария Иванова".encode("utf-8"), response.data)
+
     def test_limit_is_bounded(self):
         self.assertEqual(platform_core.list_active_vacancies(limit=500), [])
 
