@@ -5,6 +5,7 @@ the bot. Public HTTP routes are read-only. Vacancies stay pending until an
 administrator approves them.
 """
 import os
+import json
 import sqlite3
 from pathlib import Path
 from flask import Blueprint, jsonify, request
@@ -36,6 +37,15 @@ def connect():
 def init_platform_db():
     with connect() as conn:
         conn.executescript("""
+        CREATE TABLE IF NOT EXISTS onboarding_flows (
+            channel TEXT NOT NULL,
+            channel_user_id TEXT NOT NULL,
+            flow_type TEXT NOT NULL,
+            step INTEGER NOT NULL DEFAULT 0,
+            payload TEXT NOT NULL DEFAULT '{}',
+            updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            PRIMARY KEY(channel, channel_user_id)
+        );
         CREATE TABLE IF NOT EXISTS platform_users (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             channel TEXT NOT NULL,
@@ -372,4 +382,41 @@ def delete_candidate_profile(channel_user_id):
         conn.execute(
             "DELETE FROM candidate_profiles WHERE user_id=?",
             (user["id"],),
+        )
+
+
+def set_onboarding_flow(channel_user_id, flow_type, step=0, payload=None):
+    if flow_type not in {"candidate", "employer", "vacancy"}:
+        raise ValueError("Неизвестный тип анкеты.")
+    with connect() as conn:
+        conn.execute(
+            """INSERT INTO onboarding_flows(channel, channel_user_id, flow_type, step, payload, updated_at)
+               VALUES ('telegram', ?, ?, ?, ?, CURRENT_TIMESTAMP)
+               ON CONFLICT(channel, channel_user_id) DO UPDATE SET
+                 flow_type=excluded.flow_type, step=excluded.step,
+                 payload=excluded.payload, updated_at=CURRENT_TIMESTAMP""",
+            (str(channel_user_id), flow_type, int(step), json.dumps(payload or {}, ensure_ascii=False)),
+        )
+
+
+def get_onboarding_flow(channel_user_id):
+    with connect() as conn:
+        row = conn.execute(
+            "SELECT flow_type, step, payload FROM onboarding_flows WHERE channel='telegram' AND channel_user_id=?",
+            (str(channel_user_id),),
+        ).fetchone()
+    if not row:
+        return None
+    try:
+        payload = json.loads(row["payload"])
+    except (TypeError, ValueError):
+        payload = {}
+    return {"flow_type": row["flow_type"], "step": row["step"], "payload": payload}
+
+
+def clear_onboarding_flow(channel_user_id):
+    with connect() as conn:
+        conn.execute(
+            "DELETE FROM onboarding_flows WHERE channel='telegram' AND channel_user_id=?",
+            (str(channel_user_id),),
         )
