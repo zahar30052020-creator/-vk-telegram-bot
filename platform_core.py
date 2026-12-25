@@ -18,8 +18,16 @@ def _db_path():
     return str(path)
 
 
+class ClosingConnection(sqlite3.Connection):
+    def __exit__(self, exc_type, exc_value, traceback):
+        try:
+            return super().__exit__(exc_type, exc_value, traceback)
+        finally:
+            self.close()
+
+
 def connect():
-    conn = sqlite3.connect(_db_path())
+    conn = sqlite3.connect(_db_path(), factory=ClosingConnection)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
     return conn
@@ -284,3 +292,71 @@ def public_vacancies():
 
 
 init_platform_db()
+
+
+def employer_applications(channel_user_id):
+    user = get_or_create_user("telegram", channel_user_id, "employer")
+    with connect() as conn:
+        rows = conn.execute(
+            """SELECT a.id, a.status, a.message, a.created_at, v.title,
+                      c.display_name, c.city, c.skills_text, c.experience_text
+               FROM applications a
+               JOIN vacancies v ON v.id=a.vacancy_id
+               JOIN employer_profiles e ON e.id=v.employer_id
+               JOIN candidate_profiles c ON c.user_id=a.candidate_user_id
+               WHERE e.user_id=?
+               ORDER BY a.created_at DESC LIMIT 50""",
+            (user["id"],),
+        ).fetchall()
+    return [dict(row) for row in rows]
+
+
+def candidate_applications(channel_user_id):
+    user = get_or_create_user("telegram", channel_user_id, "candidate")
+    with connect() as conn:
+        rows = conn.execute(
+            """SELECT a.id, a.status, a.created_at, v.title, v.city
+               FROM applications a JOIN vacancies v ON v.id=a.vacancy_id
+               WHERE a.candidate_user_id=?
+               ORDER BY a.created_at DESC LIMIT 50""",
+            (user["id"],),
+        ).fetchall()
+    return [dict(row) for row in rows]
+
+
+def update_application_status(channel_user_id, application_id, status):
+    allowed = {"viewed", "interview", "rejected", "hired"}
+    if status not in allowed:
+        raise ValueError("Допустимые статусы: viewed, interview, rejected, hired.")
+    user = get_or_create_user("telegram", channel_user_id, "employer")
+    with connect() as conn:
+        row = conn.execute(
+            """SELECT a.candidate_user_id, cu.channel_user_id
+               FROM applications a
+               JOIN vacancies v ON v.id=a.vacancy_id
+               JOIN employer_profiles e ON e.id=v.employer_id
+               JOIN platform_users cu ON cu.id=a.candidate_user_id
+               WHERE a.id=? AND e.user_id=? AND cu.channel='telegram'""",
+            (application_id, user["id"]),
+        ).fetchone()
+        if not row:
+            raise ValueError("Отклик не найден в вакансиях вашей компании.")
+        conn.execute(
+            "UPDATE applications SET status=? WHERE id=?",
+            (status, application_id),
+        )
+        return row["channel_user_id"]
+
+
+def application_employer_recipient(application_id):
+    with connect() as conn:
+        row = conn.execute(
+            """SELECT eu.channel_user_id, v.title
+               FROM applications a
+               JOIN vacancies v ON v.id=a.vacancy_id
+               JOIN employer_profiles e ON e.id=v.employer_id
+               JOIN platform_users eu ON eu.id=e.user_id
+               WHERE a.id=? AND eu.channel='telegram'""",
+            (application_id,),
+        ).fetchone()
+    return dict(row) if row else None
