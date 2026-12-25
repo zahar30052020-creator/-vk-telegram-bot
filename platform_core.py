@@ -668,8 +668,18 @@ def get_candidate_photo(candidate_user_id, viewer_user_id):
                      AND e.verification_status='verified'""",
                 (int(viewer_user_id),),
             ).fetchone()
-            if not employer or row["visibility"] != "employers":
+            if not employer:
                 return None
+            if row["visibility"] != "employers":
+                application_access = conn.execute(
+                    """SELECT 1 FROM applications a
+                       JOIN vacancies v ON v.id=a.vacancy_id
+                       JOIN employer_profiles e ON e.id=v.employer_id
+                       WHERE a.candidate_user_id=? AND e.user_id=? LIMIT 1""",
+                    (int(candidate_user_id), int(viewer_user_id)),
+                ).fetchone()
+                if not application_access:
+                    return None
         return {"mime_type": row["photo_mime"], "encoded_data": row["photo_data"]}
 
 
@@ -1044,9 +1054,12 @@ def web_employer_dashboard(user_id, application_status="", vacancy_id=None):
             application_params.append(int(vacancy_id))
         applications = conn.execute(
             """SELECT a.id, a.status, a.message, a.created_at, v.title, v.id AS vacancy_id,
-                      c.display_name, c.city, c.skills_text, c.experience_text
+                      a.candidate_user_id, c.display_name, c.city, c.skills_text, c.experience_text,
+                      COALESCE(d.desired_position, '') AS desired_position,
+                      CASE WHEN COALESCE(d.photo_data, '')<>'' THEN 1 ELSE 0 END AS has_photo
                FROM applications a JOIN vacancies v ON v.id=a.vacancy_id
                JOIN candidate_profiles c ON c.user_id=a.candidate_user_id
+               LEFT JOIN candidate_resume_details d ON d.user_id=c.user_id
                WHERE """ + " AND ".join(application_clauses) +
                " ORDER BY a.created_at DESC LIMIT 100",
             tuple(application_params),
