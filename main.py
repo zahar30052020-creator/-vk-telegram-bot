@@ -146,6 +146,13 @@ def vk_request(method, params):
         code = error.get("error_code")
         message = error.get("error_msg", "Ошибка VK")
 
+        if code == 1051:
+            raise Exception(
+                "VK_TOKEN_PROFILE_TYPE: VK ID выдал токен для авторизации, "
+                "но VK API не разрешает этому типу токена выполнять groups.search. "
+                "Повторный вход и изменение scope это не исправят."
+            )
+
         if code == 5:
             raise Exception(
                 "Токен VK недействителен или истёк. "
@@ -342,6 +349,16 @@ def search_worker(chat_id, terms):
 
             except Exception as error:
                 errors += 1
+                if "VK_TOKEN_PROFILE_TYPE" in str(error):
+                    send(
+                        chat_id,
+                        "Поиск остановлен. VK отклонил токен VK ID: "
+                        "этот тип токена не поддерживает groups.search. "
+                        "Повторная авторизация не поможет; нужен другой "
+                        "официально поддерживаемый способ доступа к поиску."
+                    )
+                    return
+
                 send(chat_id, f"Запрос «{query}»: {error}")
 
             time.sleep(0.35)
