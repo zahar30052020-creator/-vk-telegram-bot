@@ -14,6 +14,8 @@ from flask import Flask, request, redirect, session, render_template
 from html.parser import HTMLParser
 from urllib.parse import urlencode, urlparse, parse_qs, unquote
 
+from ai_assistant import ask_assistant, AssistantUnavailable
+
 from platform_core import (platform_bp, init_platform_db, list_active_vacancies,
     save_candidate, save_employer, create_vacancy, apply_to_vacancy,
     moderate_vacancy, verify_employer, moderation_queue,
@@ -771,7 +773,19 @@ def webhook():
         import_vk_csv(chat_id, document.get("file_id"))
         return "ok", 200
 
-    if command.startswith("/jobs"):
+    if command.startswith("/ai"):
+        question = command[len("/ai"):].strip()
+        if not question:
+            send(chat_id, "ИИ-помощник «Работа рядом»\\n\\nПримеры:\\n/ai Помоги улучшить моё резюме на должность менеджера\\n/ai Составь вакансию продавца с графиком 2/2\\n/ai Какие вопросы задать на собеседовании?\\n\\nОтправляйте только те сведения, которыми готовы поделиться с ИИ. Не присылайте паспортные и банковские данные.")
+        else:
+            try:
+                send(chat_id, "Готовлю ответ ИИ…")
+                answer = ask_assistant(question)
+                send(chat_id, answer)
+            except (AssistantUnavailable, ValueError) as error:
+                send(chat_id, str(error))
+
+    elif command.startswith("/jobs"):
         city = command[len("/jobs"):].strip()
         items = list_active_vacancies(city=city, limit=10)
         if not items:
