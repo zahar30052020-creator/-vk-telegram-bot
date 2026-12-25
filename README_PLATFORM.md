@@ -1,41 +1,67 @@
 # Работа рядом — recruiting platform
 
-The original VK community finder bot remains in this repository. The recruiting
-platform is being added incrementally in a dedicated branch so the existing
-bot remains intact while each milestone is tested.
+The original VK community finder remains in this repository. Recruiting
+features are added incrementally in a dedicated branch.
 
-## Current milestone: platform foundation
+## Implemented foundation
 
-- Separate recruiting data store, independent from the legacy VK finder DB.
-- Initial entities: platform users, candidate profiles, employer profiles,
-  vacancies, applications, and moderation events.
-- Public read-only API for active vacancies.
-- Health endpoint for deployment checks.
-- No public candidate contact details and no automatic unsolicited messaging.
+- Separate SQLite store for platform data; it does not overwrite the VK finder DB.
+- Telegram-based candidate profile creation: /candidate
+- Employer registration: /employer
+- Vacancy submission: /newvacancy
+- Vacancy search: /jobs [city]
+- Candidate application: /apply VACANCY_ID [message]
+- Admin moderation queue: /moderation
+- Employer verification: /verify EMPLOYER_ID
+- Vacancy approval/rejection: /approve VACANCY_ID and /reject VACANCY_ID
+- Read-only HTTP endpoints: GET /platform/health and GET /platform/vacancies
+- Automated unit tests and GitHub Actions workflow.
 
-## Local run
+## Telegram command examples
 
-The existing application entry point remains main.py. Install the existing
-requirements, then run the Flask application as before. The platform module is
-registered by the application and initializes its schema automatically.
+Candidate:
+\`/candidate Иван | Саранск | 60000 | водитель, логистика | 2 года\`
 
-Set PLATFORM_DB_PATH to a persistent disk path in production. Without a
-persistent disk, SQLite data on many hosting services can be lost on redeploy.
+Employer:
+\`/employer ООО Ромашка | Анна\`
 
-## API
+Vacancy:
+\`/newvacancy Водитель | Саранск | 60000 | 90000 | Доставка по городу, график 5/2\`
 
-- GET /platform/health
-- GET /platform/vacancies?city=Саранск&limit=10
+Apply:
+\`/apply 12 Готов выйти на работу на следующей неделе\`
 
-Only vacancies with status active are returned. Employer and candidate
-write flows, authentication, moderation UI, and channel adapters are later
-milestones and must be implemented before public launch.
+Vacancies are always created with status pending. A vacancy can become public
+only after an administrator verifies the employer and approves the vacancy.
 
-## Product principles
+## Required hosting configuration
 
-- One central recruiting database; Telegram, VK, MAX and web are channel
-  adapters, not separate data silos.
-- Separate candidate and employer experiences.
-- Employer verification and vacancy moderation before publication.
-- Explicit consent for resume visibility and notifications.
-- No scraping competitor databases or unsolicited bulk messages.
+Configure these environment variables in the hosting service:
+
+- BOT_TOKEN — existing Telegram bot token (keep it secret).
+- APP_SECRET — long random secret; do not rely on the generated fallback when
+  running multiple workers or using VK OAuth.
+- ADMIN_TELEGRAM_IDS — comma-separated Telegram numeric user IDs authorized
+  to moderate and verify employers.
+- PLATFORM_DB_PATH — path on a persistent disk, e.g. /var/data/platform.db.
+- DB_PATH — existing persistent path for the legacy VK finder database.
+
+Do not paste tokens or secrets into source code or chat. Do not deploy the
+recruiting platform to production until a persistent disk is mounted and the
+environment variables are configured.
+
+## Data and privacy
+
+Candidate profiles are private by default. This initial version does not expose
+candidate profiles or contact details in public HTTP endpoints. Employer
+verification is manual. Only active vacancies are public. Add explicit,
+auditable consent and account deletion/export workflows before enabling resume
+search or marketing notifications.
+
+## Current limitations
+
+This is an MVP backend and Telegram command interface, not the finished
+website/mobile product. Employer/candidate web dashboards, Telegram Mini App,
+VK and MAX channel adapters, richer application status notifications, account
+recovery, data export/deletion, rate limits, and production deployment checks
+remain future milestones.
