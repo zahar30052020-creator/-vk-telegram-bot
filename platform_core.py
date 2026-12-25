@@ -360,3 +360,16 @@ def application_employer_recipient(application_id):
             (application_id,),
         ).fetchone()
     return dict(row) if row else None
+
+
+def delete_candidate_profile(channel_user_id):
+    user = get_or_create_user("telegram", channel_user_id, "candidate")
+    with connect() as conn:
+        conn.execute(
+            "DELETE FROM applications WHERE candidate_user_id=?",
+            (user["id"],),
+        )
+        conn.execute(
+            "DELETE FROM candidate_profiles WHERE user_id=?",
+            (user["id"],),
+        )
