@@ -43,7 +43,7 @@ footer{max-width:1040px;margin:auto;padding:20px;color:#667085;font-size:12px}
 {% for vacancy in vacancies %}
 <article class="job">
 <h2><a href="/vacancy/{{ vacancy.id }}">{{ vacancy.title|e }}</a></h2>
-<div class="meta"><span>{{ vacancy.company_name or "Работодатель" }}</span><span>{{ vacancy.city|e if vacancy.city else "Город не указан" }}</span><span>Актуально: {{ (vacancy.confirmed_at or vacancy.created_at)[:10] }}</span></div>
+<div class="meta"><span>{{ vacancy.company_name or "Работодатель" }}</span><span>{{ (vacancy.city or "Город не указан")|e }}</span><span>Актуально: {{ (vacancy.confirmed_at or vacancy.created_at)[:10] }}</span></div>
 {% if vacancy.salary_min or vacancy.salary_max %}<div class="salary">{% if vacancy.salary_min %}от {{ "{:,}".format(vacancy.salary_min).replace(",", " ") }}{% endif %}{% if vacancy.salary_max %} – {{ "{:,}".format(vacancy.salary_max).replace(",", " ") }}{% endif %} ₽</div>{% else %}<div class="salary">Зарплата обсуждается</div>{% endif %}
 {% if vacancy.description %}<p class="desc">{{ vacancy.description|striptags|truncate(280) }}</p>{% endif %}
 </article>
