@@ -1113,6 +1113,8 @@ def web_employer_portal():
         except (ValueError, TypeError) as exc:
             error = str(exc) or "Проверьте введённые данные."
     application_status_filter = request.args.get("application_status", "").strip()
+    if application_status_filter not in {"", "new", "viewed", "interview", "rejected", "hired"}:
+        application_status_filter = ""
     raw_vacancy_filter = request.args.get("application_vacancy", "").strip()
     try:
         vacancy_filter = int(raw_vacancy_filter) if raw_vacancy_filter else None
