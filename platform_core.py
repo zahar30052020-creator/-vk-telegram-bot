@@ -189,6 +189,21 @@ def init_platform_db():
             read_at TEXT,
             created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
         );
+        CREATE TABLE IF NOT EXISTS candidate_invitations (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            vacancy_id INTEGER NOT NULL REFERENCES vacancies(id) ON DELETE CASCADE,
+            employer_user_id INTEGER NOT NULL REFERENCES platform_users(id) ON DELETE CASCADE,
+            candidate_user_id INTEGER NOT NULL REFERENCES platform_users(id) ON DELETE CASCADE,
+            note TEXT NOT NULL DEFAULT '',
+            status TEXT NOT NULL DEFAULT 'pending'
+                CHECK(status IN ('pending','accepted','declined')),
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            UNIQUE(vacancy_id, candidate_user_id)
+        );
+        CREATE INDEX IF NOT EXISTS idx_candidate_invitations_candidate
+            ON candidate_invitations(candidate_user_id, status, created_at);
+
         CREATE INDEX IF NOT EXISTS idx_application_messages_thread
             ON application_messages(application_id, created_at);
         CREATE TABLE IF NOT EXISTS saved_searches (
@@ -653,9 +668,20 @@ def web_candidate_dashboard(user_id):
                ORDER BY s.created_at DESC LIMIT 50""",
             (int(user_id),),
         ).fetchall()
+        invitations = conn.execute(
+            """SELECT i.id, i.note, i.status, i.created_at, v.title, v.city,
+                      e.company_name, v.id AS vacancy_id
+               FROM candidate_invitations i
+               JOIN vacancies v ON v.id=i.vacancy_id
+               JOIN employer_profiles e ON e.user_id=i.employer_user_id
+               WHERE i.candidate_user_id=?
+               ORDER BY i.created_at DESC LIMIT 30""",
+            (int(user_id),),
+        ).fetchall()
     return {"profile": dict(profile) if profile else None,
             "applications": [dict(row) for row in applications],
-            "saved": [dict(row) for row in saved]}
+            "saved": [dict(row) for row in saved],
+            "invitations": [dict(row) for row in invitations]}
 
 
 def create_web_vacancy(user_id, title, city, description, salary_min=None, salary_max=None, schedule="", employment_type=""):
@@ -1409,12 +1435,128 @@ def search_web_visible_candidates(user_id, city="", query="", employment_type=""
             clauses.append("LOWER(cp.employment_type) LIKE LOWER(?)")
             params.append(f"%{employment_type.strip()[:120]}%")
         sql = (
-            "SELECT cp.display_name, cp.city, cp.desired_salary_min, cp.employment_type, "
+            "SELECT cp.user_id AS profile_user_id, cp.display_name, cp.city, cp.desired_salary_min, cp.employment_type, "
             "cp.skills_text, cp.experience_text, cp.updated_at "
             "FROM candidate_profiles cp JOIN platform_users u ON u.id=cp.user_id "
-            "WHERE " + " AND ".join(clauses) +
+            "WHERE u.channel='web' AND " + " AND ".join(clauses) +
             " ORDER BY cp.updated_at DESC LIMIT ?"
         )
         params.append(limit)
         rows = conn.execute(sql, tuple(params)).fetchall()
     return [dict(row) for row in rows]
+
+
+def create_candidate_invitation(employer_user_id, candidate_user_id, vacancy_id, note=""):
+    note = (note or "").strip()
+    if len(note) > 1000:
+        raise ValueError("Комментарий к приглашению не должен превышать 1000 символов.")
+    with connect() as conn:
+        employer = conn.execute(
+            "SELECT id, verification_status FROM employer_profiles WHERE user_id=?",
+            (int(employer_user_id),),
+        ).fetchone()
+        if not employer or employer["verification_status"] != "verified":
+            raise ValueError("Приглашать соискателей могут только подтверждённые работодатели.")
+        vacancy = conn.execute(
+            "SELECT id FROM vacancies WHERE id=? AND employer_id=? AND status='active'",
+            (int(vacancy_id), int(employer["id"])),
+        ).fetchone()
+        if not vacancy:
+            raise ValueError("Выберите свою активную вакансию.")
+        candidate = conn.execute(
+            """SELECT cp.user_id FROM candidate_profiles cp
+               JOIN platform_users u ON u.id=cp.user_id
+               WHERE cp.user_id=? AND u.channel='web' AND u.role='candidate'
+                 AND cp.visibility='employers'""",
+            (int(candidate_user_id),),
+        ).fetchone()
+        if not candidate:
+            raise ValueError("Эта анкета недоступна для приглашения.")
+        existing_application = conn.execute(
+            "SELECT id FROM applications WHERE vacancy_id=? AND candidate_user_id=?",
+            (int(vacancy_id), int(candidate_user_id)),
+        ).fetchone()
+        if existing_application:
+            raise ValueError("По этой вакансии уже есть отклик.")
+        existing = conn.execute(
+            "SELECT id, status FROM candidate_invitations WHERE vacancy_id=? AND candidate_user_id=?",
+            (int(vacancy_id), int(candidate_user_id)),
+        ).fetchone()
+        if existing:
+            if existing["status"] == "accepted":
+                raise ValueError("Соискатель уже принял приглашение.")
+            if existing["status"] == "pending":
+                raise ValueError("Приглашение уже отправлено и ожидает ответа.")
+            conn.execute(
+                """UPDATE candidate_invitations
+                   SET employer_user_id=?, note=?, status='pending', updated_at=CURRENT_TIMESTAMP,
+                       created_at=CURRENT_TIMESTAMP
+                   WHERE id=?""",
+                (int(employer_user_id), note, int(existing["id"])),
+            )
+            invitation_id = int(existing["id"])
+        else:
+            cur = conn.execute(
+                """INSERT INTO candidate_invitations
+                   (vacancy_id, employer_user_id, candidate_user_id, note)
+                   VALUES (?, ?, ?, ?) RETURNING id""",
+                (int(vacancy_id), int(employer_user_id), int(candidate_user_id), note),
+            )
+            invitation_id = int(cur.fetchone()["id"])
+        vacancy_title = conn.execute("SELECT title FROM vacancies WHERE id=?", (int(vacancy_id),)).fetchone()["title"]
+        company = conn.execute("SELECT company_name FROM employer_profiles WHERE user_id=?", (int(employer_user_id),)).fetchone()["company_name"]
+        _create_notification(
+            conn, candidate_user_id, "employer_invitation",
+            "Приглашение от работодателя",
+            f"{company} приглашает вас рассмотреть вакансию «{vacancy_title}».",
+            "/candidate#invitations"
+        )
+        return invitation_id
+
+
+def respond_to_candidate_invitation(candidate_user_id, invitation_id, response):
+    if response not in {"accepted", "declined"}:
+        raise ValueError("Выберите, принять или отклонить приглашение.")
+    with connect() as conn:
+        invitation = conn.execute(
+            """SELECT i.id, i.vacancy_id, i.employer_user_id, i.status, v.title, v.status AS vacancy_status
+               FROM candidate_invitations i JOIN vacancies v ON v.id=i.vacancy_id
+               WHERE i.id=? AND i.candidate_user_id=?""",
+            (int(invitation_id), int(candidate_user_id)),
+        ).fetchone()
+        if not invitation:
+            raise ValueError("Приглашение не найдено.")
+        if invitation["status"] != "pending":
+            raise ValueError("На это приглашение уже дан ответ.")
+        if response == "accepted":
+            if invitation["vacancy_status"] != "active":
+                raise ValueError("Вакансия уже неактивна. Ответить на приглашение нельзя.")
+            conn.execute(
+                """INSERT INTO applications(vacancy_id, candidate_user_id, message, status)
+                   VALUES (?, ?, ?, 'new')""",
+                (int(invitation["vacancy_id"]), int(candidate_user_id),
+                 "Отклик создан после принятия приглашения работодателя."),
+            )
+        conn.execute(
+            """UPDATE candidate_invitations SET status=?, updated_at=CURRENT_TIMESTAMP
+               WHERE id=? AND candidate_user_id=?""",
+            (response, int(invitation_id), int(candidate_user_id)),
+        )
+        employer_user_id = int(invitation["employer_user_id"])
+        if response == "accepted":
+            application = conn.execute(
+                "SELECT id FROM applications WHERE vacancy_id=? AND candidate_user_id=?",
+                (int(invitation["vacancy_id"]), int(candidate_user_id)),
+            ).fetchone()
+            _create_notification(
+                conn, employer_user_id, "invitation_accepted", "Приглашение принято",
+                f"Соискатель принял приглашение на вакансию «{invitation['title']}».",
+                f"/application/{application['id']}/messages"
+            )
+        else:
+            _create_notification(
+                conn, employer_user_id, "invitation_declined", "Приглашение отклонено",
+                f"Соискатель отклонил приглашение на вакансию «{invitation['title']}».",
+                "/employer"
+            )
+        return response

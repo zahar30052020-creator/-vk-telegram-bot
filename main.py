@@ -31,7 +31,7 @@ from platform_core import (platform_bp, init_platform_db, list_active_vacancies,
     web_candidate_dashboard, create_web_vacancy, web_employer_dashboard,
     web_update_application_status, get_active_vacancy, withdraw_web_application,
     send_application_message, get_application_messages, web_update_vacancy_status,
-    confirm_vacancy_freshness, report_vacancy, list_vacancy_reports, resolve_vacancy_report, get_user_notifications, save_search, list_saved_searches, delete_saved_search, search_web_visible_candidates)
+    confirm_vacancy_freshness, report_vacancy, list_vacancy_reports, resolve_vacancy_report, get_user_notifications, save_search, list_saved_searches, delete_saved_search, search_web_visible_candidates, create_candidate_invitation, respond_to_candidate_invitation)
 
 app = Flask(__name__)
 app.register_blueprint(platform_bp)
@@ -936,6 +936,12 @@ def web_candidate_portal():
             elif action == "withdraw":
                 withdraw_web_application(account["user_id"], int(request.form.get("application_id", "0")))
                 notice = "Отклик отозван."
+            elif action == "invitation_response":
+                respond_to_candidate_invitation(
+                    account["user_id"], int(request.form.get("invitation_id", "0")),
+                    request.form.get("response", "")
+                )
+                notice = "Ответ на приглашение отправлен."
         except (ValueError, TypeError) as exc:
             error = str(exc) or "Проверьте введённые данные."
     data = web_candidate_dashboard(account["user_id"])
@@ -1124,6 +1130,12 @@ def web_employer_portal():
                     account["user_id"], int(request.form.get("vacancy_id", "0"))
                 )
                 notice = "Актуальность вакансии подтверждена. Спасибо!"
+            elif action == "invite_candidate":
+                create_candidate_invitation(
+                    account["user_id"], int(request.form.get("candidate_user_id", "0")),
+                    int(request.form.get("vacancy_id", "0")), request.form.get("note", "")
+                )
+                notice = "Приглашение отправлено соискателю."
         except (ValueError, TypeError) as exc:
             error = str(exc) or "Проверьте введённые данные."
     application_status_filter = request.args.get("application_status", "").strip()
