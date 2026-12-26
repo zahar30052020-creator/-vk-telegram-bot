@@ -76,6 +76,29 @@ body:before{content:"";position:fixed;inset:0;z-index:20;pointer-events:none;opa
 @media(max-width:600px){.new-year-banner{min-height:72px;margin:0 10px 5px;padding:12px 9px}.new-year-banner strong{font-size:13px}.new-year-banner .ny-decor{font-size:14px}.ny-sparkle{font-size:21px}}
 @media(prefers-reduced-motion:reduce){body:before{animation:none}}
 
+
+/* Extra festive details: garland, ornaments, gifts and countdown */
+.top{position:relative}
+.top:before{content:"";position:absolute;left:8px;right:8px;top:0;height:5px;border-radius:0 0 50% 50%;background:repeating-linear-gradient(90deg,#c59b45 0 7px,#1c624c 7px 14px,#b42318 14px 21px,#f5d58b 21px 28px);opacity:.9;filter:drop-shadow(0 2px 3px #c59b4555)}
+.new-year-countdown{display:flex;justify-content:center;align-items:center;gap:12px;margin:0 auto 12px;padding:8px 14px;width:max-content;max-width:100%;border:1px solid #e8d6ad;border-radius:999px;background:linear-gradient(90deg,#fff9e9,#fff);color:#78551d;font-size:12px;box-shadow:0 4px 14px #9c742014}
+.new-year-countdown strong{font-weight:850;letter-spacing:.02em}
+.new-year-countdown span{font-size:15px}
+.hero{position:relative;overflow:hidden;border:1px solid #e3e8d9;box-shadow:inset 0 1px #fff,0 12px 30px #17463b0a}
+.hero:after{content:"🎄";position:absolute;right:clamp(10px,4vw,48px);top:20px;font-size:clamp(38px,6vw,66px);opacity:.13;transform:rotate(8deg);pointer-events:none;filter:grayscale(.15)}
+.hero .eyebrow{position:relative;z-index:1}
+.choice{position:relative}
+.choice:before{content:"✦";position:absolute;right:17px;bottom:12px;color:#ffe7a7;font-size:26px;opacity:.8;text-shadow:0 0 12px #fff5}
+.panel{position:relative}
+.panel:before{content:"✧  ✦  ✧";position:absolute;right:16px;top:-14px;color:#b58a3d;letter-spacing:7px;font-size:15px;pointer-events:none}
+.ad-slot{border-color:#e8d6ad;background:linear-gradient(110deg,#fff 0%,#fffaf0 55%,#f7e9e4 100%)}
+.head h2{position:relative}
+.head h2:after{content:"  ✨";font-size:.72em;color:#bd9347}
+@media(max-width:600px){
+ .new-year-countdown{margin-bottom:9px;padding:7px 11px;font-size:11px}
+ .hero:after{right:12px;top:10px;font-size:38px;opacity:.1}
+ .panel:before{right:10px;letter-spacing:4px}
+}
+
 </style></head><body>
 <div class="jobbi-splash" id="jobbi-splash" role="status" aria-label="Джоби загружается">
  <div class="jobbi-splash-inner">
@@ -89,6 +112,7 @@ body:before{content:"";position:fixed;inset:0;z-index:20;pointer-events:none;opa
 <div class="shell">
 <header class="top"><a class="brand" href="/"><img class="brand-mark" src="/static/brand-mark.svg" alt="">Джоби</a><nav class="nav" aria-label="Навигация"><a href="#vacancies">Вакансии</a><a href="#how">Как работает</a>{% if account %}<a class="cta" href="/account">Мой кабинет</a>{% else %}<a href="/signin">Войти</a><a class="cta" href="/register">Регистрация</a>{% endif %}</nav></header>
 <div class="new-year-banner" role="note" aria-label="Новогоднее оформление"><span class="ny-decor" aria-hidden="true">✦ ❄ ✦</span><div><strong>Скоро 2027! Время новых возможностей</strong><span>Пусть новый год принесёт работу мечты и сильную команду.</span></div><span class="ny-sparkle" aria-hidden="true">🎄</span></div>
+<div class="new-year-countdown" aria-live="polite"><span>🎁</span><strong id="ny-countdown">До Нового года — совсем немного!</strong><span>✨</span></div>
 
 <main><section class="hero"><span class="eyebrow">ПОИСК РАБОТЫ БЕЗ ЛИШНИХ ШАГОВ</span><h1>Работа, которая подходит.<br><em>Люди, которые нужны.</em></h1><p class="lead">Находите друг друга без бесконечных анкет и пустых откликов. Ищите вакансии или расскажите, кого хотите нанять.</p>
 <section class="choice-grid" aria-label="Выберите свою цель"><article class="choice candidate"><div><small>Если вы ищете работу</small><h2>Найдём работу под ваши условия</h2><p>Профессия, город, зарплата и график — начните с самого важного.</p></div><a href="/register?role=candidate">Я ищу работу →</a></article><article class="choice employer"><div><small>Если вы нанимаете</small><h2>Найдём человека в команду</h2><p>Опишите вакансию и получайте подходящие отклики в одном кабинете.</p></div><a href="/register?role=employer">Мне нужен сотрудник →</a></article></section><div class="panel"><form class="search" method="get" action="/" role="search">
@@ -115,6 +139,8 @@ body:before{content:"";position:fixed;inset:0;z-index:20;pointer-events:none;opa
 
 <section id="how"><div class="head"><h2>Всё должно быть просто</h2></div><div class="how"><article><small>01 / СОИСКАТЕЛЮ</small><h3>Найдите подходящее</h3><p>Ищите по профессии, городу и зарплате. Смотреть открытые вакансии можно без регистрации.</p></article><article><small>02 / РАБОТОДАТЕЛЮ</small><h3>Найдите сотрудника</h3><p>Публикуйте конкретные условия и ведите отклики в одном понятном процессе.</p></article><article><small>03 / ДОВЕРИЕ</small><h3>Проверяем публикации</h3><p>В общий каталог попадают одобренные вакансии. Анкеты соискателей по умолчанию закрыты.</p></article></div></section></main>
 <footer><div class="foot"><span>© Джоби</span><span><a href="/advertise">Реклама и сотрудничество</a></span><span>Проверяйте условия и работодателя до передачи документов и выхода на работу.</span></div></footer>
-</div><script>if("serviceWorker" in navigator){window.addEventListener("load",()=>navigator.serviceWorker.register("/sw.js").catch(()=>{}));}</script><script>
+</div><script>
+(()=>{const el=document.getElementById("ny-countdown");if(!el)return;const now=new Date();const next=new Date(now.getFullYear()+1,0,1);const days=Math.max(0,Math.ceil((next-now)/86400000));el.textContent=days===0?"С Новым годом! Пусть всё получится!":days===1?"До Нового года остался 1 день!":`До Нового года осталось ${days} дней!`;})();
+</script><script>if("serviceWorker" in navigator){window.addEventListener("load",()=>navigator.serviceWorker.register("/sw.js").catch(()=>{}));}</script><script>
 (()=>{const splash=document.getElementById("jobbi-splash");const home=location.pathname==="/"&&!location.hash;try{if("scrollRestoration" in history)history.scrollRestoration="manual";}catch(e){}const reset=()=>{if(home)window.scrollTo(0,0);};reset();window.addEventListener("pageshow",reset);window.addEventListener("load",()=>{reset();setTimeout(reset,80);setTimeout(reset,350);if(splash){splash.classList.add("is-hidden");setTimeout(()=>splash.remove(),380);}}, {once:true});if(document.readyState==="complete"){reset();if(splash){splash.classList.add("is-hidden");setTimeout(()=>splash.remove(),380);}}})();
 </script><script src="/static/city-detect.js" defer></script></body></html>
