@@ -2353,11 +2353,25 @@ def webhook():
                 )
 
     else:
-        send(
-            chat_id,
-            "Используй /start, /login, /search, "
-            "/database или /candidates."
-        )
+        # Treat ordinary text as a direct AI-assistant message. Previously the
+        # webhook only understood slash commands, so free-form messages got
+        # a generic help response instead of an answer.
+        if command and not command.startswith("/"):
+            try:
+                send(chat_id, "Принял сообщение. Готовлю ответ…")
+                answer = ask_assistant(command)
+                send(chat_id, answer, reply_markup=MAIN_MENU)
+            except (AssistantUnavailable, ValueError) as error:
+                send(chat_id, str(error), reply_markup=MAIN_MENU)
+            except Exception:
+                app.logger.exception("Telegram free-text AI reply failed")
+                send(chat_id, "Не удалось подготовить ответ. Попробуйте ещё раз позже.", reply_markup=MAIN_MENU)
+        else:
+            send(
+                chat_id,
+                "Не понял команду. Откройте /start или задайте вопрос обычным сообщением.",
+                reply_markup=MAIN_MENU
+            )
 
     return "ok", 200
 
