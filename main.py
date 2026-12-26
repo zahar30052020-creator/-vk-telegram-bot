@@ -20,7 +20,7 @@ from ai_assistant import ask_assistant, AssistantUnavailable
 from ai_web import ai_web_bp
 from ai_tools import ai_tools_bp
 
-from platform_core import (platform_bp, init_platform_db, list_active_vacancies, list_active_vacancy_cities, list_city_active_vacancies, list_active_vacancy_professions, get_seo_profession, list_profession_active_vacancies,
+from platform_core import (platform_bp, init_platform_db, list_active_vacancies, list_sitemap_vacancies, list_active_vacancy_cities, list_city_active_vacancies, list_active_vacancy_professions, get_seo_profession, list_profession_active_vacancies,
     save_candidate, save_employer, create_vacancy, apply_to_vacancy,
     moderate_vacancy, verify_employer, moderation_queue,
     employer_applications, candidate_applications, update_application_status, withdraw_application,
@@ -906,10 +906,10 @@ Sitemap: https://vk-telegram-bot-r7cg.onrender.com/sitemap.xml
 @app.route("/sitemap.xml")
 def sitemap_xml():
     base_url = "https://vk-telegram-bot-r7cg.onrender.com"
-    urls = [base_url + "/"]
-    for vacancy in list_active_vacancies(limit=50):
+    urls = [base_url + "/", base_url + "/advertise"]
+    for vacancy in list_sitemap_vacancies(limit=5000):
         urls.append(f"{base_url}/vacancy/{int(vacancy['id'])}")
-    for city_item in list_active_vacancy_cities(limit=100):
+    for city_item in list_active_vacancy_cities(limit=500):
         urls.append(f"{base_url}/rabota-v-gorode/{city_slug(city_item['city'])}")
     for profession in list_active_vacancy_professions(limit=30):
         urls.append(f"{base_url}/professiya/{profession['slug']}")
