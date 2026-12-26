@@ -2041,6 +2041,21 @@ def get_active_vacancy(vacancy_id):
     return dict(row) if row else None
 
 
+def list_sitemap_vacancies(limit=5000):
+    """Return a broad batch of active vacancy URLs for the XML sitemap."""
+    limit = max(1, min(int(limit), 5000))
+    with connect() as conn:
+        rows = conn.execute(
+            """SELECT id
+               FROM vacancies
+               WHERE status='active'
+               ORDER BY created_at DESC, id DESC
+               LIMIT ?""",
+            (limit,),
+        ).fetchall()
+    return [dict(row) for row in rows]
+
+
 def list_active_vacancies(city="", limit=10, query="", salary_from=None):
     """Search only approved vacancies; all filters are optional and parameterized."""
     limit = max(1, min(int(limit), 50))
