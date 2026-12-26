@@ -41,6 +41,23 @@ footer{border-top:1px solid var(--line);padding:24px 0 34px;color:#8a94a6;font-s
 @keyframes jobbi-arrive{from{opacity:0;transform:translateY(12px) scale(.97)}to{opacity:1;transform:translateY(-2vh) scale(1)}}
 @media(prefers-reduced-motion:reduce){.jobbi-splash-inner{animation:none}.jobbi-splash-loader{animation:none;border-top-color:#D92D20}}
 
+
+/* Seasonal New Year theme — Jobi */
+.new-year-banner{position:relative;isolation:isolate;overflow:hidden;display:flex;align-items:center;justify-content:center;gap:15px;margin:0 auto 4px;padding:13px 22px;max-width:1180px;border:1px solid #e8d9c2;border-radius:0 0 17px 17px;background:linear-gradient(105deg,#102b28 0%,#17463b 48%,#8d2526 100%);color:#fff;box-shadow:0 8px 24px #102b2818}
+.new-year-banner:before,.new-year-banner:after{content:"";position:absolute;z-index:-1;width:170px;height:170px;border:1px solid #f4d99a55;border-radius:50%;top:-112px}
+.new-year-banner:before{left:8%}.new-year-banner:after{right:8%}
+.new-year-banner>div{display:grid;gap:3px;text-align:center}
+.new-year-banner strong{font-size:15px;letter-spacing:.01em;color:#fff}
+.new-year-banner span:not(.ny-decor):not(.ny-sparkle){font-size:12px;color:#f5ead7}
+.ny-decor{font-size:17px;color:#f5d58b;letter-spacing:7px}.ny-sparkle{font-size:23px}
+body{background-image:radial-gradient(circle at 12% 18%,#ffffffb0 0 1px,transparent 1.8px),radial-gradient(circle at 78% 12%,#ffffffa0 0 1px,transparent 1.8px),radial-gradient(circle at 45% 36%,#ffffff90 0 1px,transparent 1.8px);background-size:190px 190px,240px 240px,280px 280px}
+.hero{background:linear-gradient(180deg,#f0f7f5 0%,#f7f8fc 78%);border-radius:0 0 26px 26px;padding-left:clamp(0px,2vw,20px);padding-right:clamp(0px,2vw,20px)}
+.hero .eyebrow{background:#e8f2ed;color:#1c624c}.hero .eyebrow:before{background:#c59b45;box-shadow:0 0 0 4px #c59b4520}
+.choice{box-shadow:0 8px 22px #14213d16}.choice.candidate{background:linear-gradient(125deg,#a52b2e,#c34b43)}.choice.employer{background:linear-gradient(125deg,#17463b,#28735c)}
+.panel{border-color:#e5dfd1;box-shadow:0 12px 30px #17463b10}
+@media(max-width:600px){.new-year-banner{margin:0 10px 4px;padding:12px 10px;gap:8px}.new-year-banner strong{font-size:13px}.new-year-banner span:not(.ny-decor):not(.ny-sparkle){font-size:11px}.ny-decor{font-size:13px;letter-spacing:2px}.ny-sparkle{font-size:18px}.hero{padding-left:12px;padding-right:12px}}
+@media(prefers-reduced-motion:no-preference){.ny-sparkle{animation:ny-glow 2.8s ease-in-out infinite alternate}@keyframes ny-glow{from{transform:translateY(0) rotate(-5deg);filter:drop-shadow(0 0 0 #f5d58b)}to{transform:translateY(-3px) rotate(5deg);filter:drop-shadow(0 0 8px #f5d58b)}}}
+
 </style></head><body>
 <div class="jobbi-splash" id="jobbi-splash" role="status" aria-label="Джоби загружается">
  <div class="jobbi-splash-inner">
@@ -53,6 +70,8 @@ footer{border-top:1px solid var(--line);padding:24px 0 34px;color:#8a94a6;font-s
 </div>
 <div class="shell">
 <header class="top"><a class="brand" href="/"><img class="brand-mark" src="/static/brand-mark.svg" alt="">Джоби</a><nav class="nav" aria-label="Навигация"><a href="#vacancies">Вакансии</a><a href="#how">Как работает</a>{% if account %}<a class="cta" href="/account">Мой кабинет</a>{% else %}<a href="/signin">Войти</a><a class="cta" href="/register">Регистрация</a>{% endif %}</nav></header>
+<div class="new-year-banner" role="note" aria-label="Новогоднее оформление"><span class="ny-decor" aria-hidden="true">✦ ❄ ✦</span><div><strong>Новый год — новые возможности</strong><span>Пусть следующий шаг в карьере будет удачным.</span></div><span class="ny-sparkle" aria-hidden="true">🎄</span></div>
+
 <main><section class="hero"><span class="eyebrow">ПОИСК РАБОТЫ БЕЗ ЛИШНИХ ШАГОВ</span><h1>Работа, которая подходит.<br><em>Люди, которые нужны.</em></h1><p class="lead">Находите друг друга без бесконечных анкет и пустых откликов. Ищите вакансии или расскажите, кого хотите нанять.</p>
 <section class="choice-grid" aria-label="Выберите свою цель"><article class="choice candidate"><div><small>Если вы ищете работу</small><h2>Найдём работу под ваши условия</h2><p>Профессия, город, зарплата и график — начните с самого важного.</p></div><a href="/register?role=candidate">Я ищу работу →</a></article><article class="choice employer"><div><small>Если вы нанимаете</small><h2>Найдём человека в команду</h2><p>Опишите вакансию и получайте подходящие отклики в одном кабинете.</p></div><a href="/register?role=employer">Мне нужен сотрудник →</a></article></section><div class="panel"><form class="search" method="get" action="/" role="search">
 <label class="field"><input name="q" value="{{ query }}" placeholder="Кем хотите работать?" aria-label="Должность или ключевые слова" autocomplete="off"></label>
