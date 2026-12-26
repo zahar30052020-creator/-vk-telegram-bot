@@ -47,11 +47,11 @@ class MainActivity : Activity() {
             CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
             webViewClient = object : WebViewClient() {
                 override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
-                    progress.visibility = View.VISIBLE
-                    errorText.visibility = View.GONE
+                    progress.setVisibility(View.VISIBLE)
+                    errorText.setVisibility(View.GONE)
                 }
                 override fun onPageFinished(view: WebView?, url: String?) {
-                    progress.visibility = View.GONE
+                    progress.setVisibility(View.GONE)
                     CookieManager.getInstance().flush()
                 }
                 override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
@@ -66,8 +66,8 @@ class MainActivity : Activity() {
                 }
                 override fun onReceivedError(view: WebView?, request: WebResourceRequest?, error: WebResourceError?) {
                     if (request?.isForMainFrame == true) {
-                        progress.visibility = View.GONE
-                        errorText.visibility = View.VISIBLE
+                        progress.setVisibility(View.GONE)
+                        errorText.setVisibility(View.VISIBLE)
                     }
                 }
             }
