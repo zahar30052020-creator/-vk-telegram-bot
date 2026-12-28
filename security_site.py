@@ -129,3 +129,7 @@ $("leadForm").addEventListener("submit",e=>{e.preventDefault();$("formMessage").
 @security_site_bp.get("/video")
 def security_video_landing():
     return render_template_string(PAGE)
+
+
+from nutrition_site import nutrition_site_bp
+security_site_bp.register_blueprint(nutrition_site_bp)
