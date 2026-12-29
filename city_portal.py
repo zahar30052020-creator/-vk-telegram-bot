@@ -1,6 +1,8 @@
 import os, json, re, base64, mimetypes
 from datetime import datetime, timezone
-from flask import Blueprint, request, jsonify, render_template_string
+from flask import Blueprint, request, jsonify, render_template_string, current_app
+import hashlib, hmac, secrets, time, urllib.parse, urllib.request
+from itsdangerous import URLSafeTimedSerializer, BadSignature, SignatureExpired
 
 city_bp = Blueprint("city_portal", __name__)
 
@@ -79,6 +81,17 @@ def _db():
     conn.execute("""CREATE TABLE IF NOT EXISTS city_reports(
       id INTEGER PRIMARY KEY AUTOINCREMENT,title TEXT,text TEXT,category TEXT,district TEXT,address TEXT,
       lat REAL,lng REAL,votes INTEGER DEFAULT 0,status TEXT DEFAULT 'Новая',created_at TEXT,photo TEXT,priority TEXT)""")
+    cols={r[1] for r in conn.execute("PRAGMA table_info(city_reports)")}
+    if "user_id" not in cols: conn.execute("ALTER TABLE city_reports ADD COLUMN user_id INTEGER")
+    conn.execute("CREATE TABLE IF NOT EXISTS city_users(id INTEGER PRIMARY KEY AUTOINCREMENT,phone_hash TEXT UNIQUE NOT NULL,created_at TEXT NOT NULL)")
+    conn.execute("CREATE TABLE IF NOT EXISTS city_otp(phone_hash TEXT PRIMARY KEY,code_hash TEXT NOT NULL,expires_at REAL NOT NULL,attempts INTEGER DEFAULT 0,last_sent REAL NOT NULL)")
+    conn.execute("CREATE TABLE IF NOT EXISTS city_sms_log(id INTEGER PRIMARY KEY AUTOINCREMENT,phone_hash TEXT NOT NULL,ip_hash TEXT NOT NULL,created_at REAL NOT NULL)")
+    conn.execute("CREATE TABLE IF NOT EXISTS city_votes(id INTEGER PRIMARY KEY AUTOINCREMENT,report_id INTEGER NOT NULL,user_id INTEGER NOT NULL,created_at TEXT NOT NULL,UNIQUE(report_id,user_id))")
+    conn.execute("CREATE TABLE IF NOT EXISTS city_polls(id INTEGER PRIMARY KEY AUTOINCREMENT,question TEXT NOT NULL,options_json TEXT NOT NULL,active INTEGER DEFAULT 1,created_at TEXT NOT NULL)")
+    conn.execute("CREATE TABLE IF NOT EXISTS city_poll_votes(id INTEGER PRIMARY KEY AUTOINCREMENT,poll_id INTEGER NOT NULL,user_id INTEGER NOT NULL,option_index INTEGER NOT NULL,created_at TEXT NOT NULL,UNIQUE(poll_id,user_id))")
+    if conn.execute("SELECT COUNT(*) FROM city_polls").fetchone()[0] == 0:
+        conn.execute("INSERT INTO city_polls(question,options_json,active,created_at) VALUES(?,?,1,?)",
+          ("Что в Саранске нужно улучшить в первую очередь?",json.dumps(["Дороги и тротуары","Освещение улиц","Парки и скверы","Общественный транспорт"],ensure_ascii=False),datetime.now(timezone.utc).isoformat()))
     conn.commit()
     return conn
 
@@ -91,19 +104,163 @@ def _all():
         row['id'] = int(row['id']) + len(SEED)
     return SEED + stored
 
+
+def _secret():
+    return str(current_app.secret_key or os.environ.get("APP_SECRET") or "city-demo-secret-change-before-production").encode()
+
+def _phone_hash(value):
+    return hmac.new(_secret(), value.encode(), hashlib.sha256).hexdigest()
+
+def _normalize_phone(value):
+    digits=re.sub(r"\\D","",value or "")
+    if len(digits)==10: digits="7"+digits
+    if len(digits)==11 and digits.startswith("8"): digits="7"+digits[1:]
+    return digits if len(digits)==11 and digits.startswith("7") else None
+
+def _auth_uid():
+    token=request.cookies.get("city_auth")
+    if not token: return None
+    try:
+        data=URLSafeTimedSerializer(_secret(),salt="city-phone-auth").loads(token,max_age=2592000)
+        return int(data.get("uid"))
+    except (BadSignature,SignatureExpired,ValueError,TypeError):
+        return None
+
+def _require_auth():
+    uid=_auth_uid()
+    if not uid: return None,(jsonify(error="Подтвердите номер телефона по SMS"),401)
+    conn=_db()
+    try:
+        if not conn.execute("SELECT 1 FROM city_users WHERE id=?",(uid,)).fetchone():
+            return None,(jsonify(error="Сессия не найдена. Подтвердите номер ещё раз."),401)
+    finally: conn.close()
+    return uid,None
+
+def _send_sms(phone,code):
+    api_id=os.environ.get("SMSRU_API_ID")
+    if not api_id: return False,"Отправка SMS пока не подключена: добавьте SMSRU_API_ID в настройки сервера."
+    payload=urllib.parse.urlencode({"api_id":api_id,"to":phone,"msg":"Код подтверждения для портала «Город на контроле»: "+code+". Никому его не сообщайте.","json":"1"}).encode()
+    try:
+        req=urllib.request.Request("https://sms.ru/sms/send",data=payload,headers={"Content-Type":"application/x-www-form-urlencoded"})
+        with urllib.request.urlopen(req,timeout=12) as resp: result=json.loads(resp.read().decode("utf-8"))
+        sms=result.get("sms",{}).get(phone,{})
+        if result.get("status")=="OK" and sms.get("status")=="OK": return True,None
+        return False,result.get("status_text") or sms.get("status_text") or "SMS-провайдер отклонил отправку."
+    except Exception:
+        return False,"Не удалось связаться с SMS-провайдером. Попробуйте позже."
+
 @city_bp.get("/city")
 def city_home():
     return render_template_string(PAGE)
 
+
+@city_bp.post("/city/api/auth/send-code")
+def city_send_code():
+    if request.headers.get("X-City-Request")!="1": return jsonify(error="Некорректный запрос"),400
+    phone=_normalize_phone((request.get_json(silent=True) or {}).get("phone",""))
+    if not phone: return jsonify(error="Введите российский номер в формате +7 900 000-00-00"),400
+    ph=_phone_hash(phone); ip_hash=_phone_hash(request.remote_addr or "unknown"); now=time.time(); conn=_db()
+    try:
+        if conn.execute("SELECT 1 FROM city_users WHERE phone_hash=?",(ph,)).fetchone():
+            return jsonify(error="Этот номер уже подтверждён. Обновите страницу или продолжайте работу."),409
+        old=conn.execute("SELECT last_sent FROM city_otp WHERE phone_hash=?",(ph,)).fetchone()
+        if old and now-float(old["last_sent"])<60: return jsonify(error="Повторно запросить код можно через минуту."),429
+        if conn.execute("SELECT COUNT(*) FROM city_sms_log WHERE phone_hash=? AND created_at>?",(ph,now-86400)).fetchone()[0]>=5:
+            return jsonify(error="Для этого номера исчерпан дневной лимит SMS."),429
+        if conn.execute("SELECT COUNT(*) FROM city_sms_log WHERE ip_hash=? AND created_at>?",(ip_hash,now-86400)).fetchone()[0]>=20:
+            return jsonify(error="С этого подключения исчерпан дневной лимит SMS."),429
+        code="%06d"%secrets.randbelow(1000000)
+        ok,error=_send_sms(phone,code)
+        if not ok: return jsonify(error=error),503
+        code_hash=hmac.new(_secret(),(ph+":"+code).encode(),hashlib.sha256).hexdigest()
+        conn.execute("INSERT INTO city_otp(phone_hash,code_hash,expires_at,attempts,last_sent) VALUES(?,?,?,?,?) ON CONFLICT(phone_hash) DO UPDATE SET code_hash=excluded.code_hash,expires_at=excluded.expires_at,attempts=0,last_sent=excluded.last_sent",(ph,code_hash,now+300,0,now))
+        conn.execute("INSERT INTO city_sms_log(phone_hash,ip_hash,created_at) VALUES(?,?,?)",(ph,ip_hash,now)); conn.commit()
+        return jsonify(ok=True,message="SMS отправлено. Код действует 5 минут.")
+    finally: conn.close()
+
+@city_bp.post("/city/api/auth/verify-code")
+def city_verify_code():
+    if request.headers.get("X-City-Request")!="1": return jsonify(error="Некорректный запрос"),400
+    payload=request.get_json(silent=True) or {}; phone=_normalize_phone(payload.get("phone","")); code=re.sub(r"\\D","",payload.get("code",""))
+    if not phone or len(code)!=6: return jsonify(error="Проверьте номер и шестизначный код."),400
+    ph=_phone_hash(phone); expected=hmac.new(_secret(),(ph+":"+code).encode(),hashlib.sha256).hexdigest(); conn=_db()
+    try:
+        row=conn.execute("SELECT * FROM city_otp WHERE phone_hash=?",(ph,)).fetchone()
+        if not row: return jsonify(error="Сначала запросите SMS-код."),400
+        if float(row["expires_at"])<time.time():
+            conn.execute("DELETE FROM city_otp WHERE phone_hash=?",(ph,)); conn.commit()
+            return jsonify(error="Срок действия кода истёк. Запросите новый."),400
+        if int(row["attempts"])>=5: return jsonify(error="Слишком много попыток. Запросите новый код позже."),429
+        if not hmac.compare_digest(row["code_hash"],expected):
+            conn.execute("UPDATE city_otp SET attempts=attempts+1 WHERE phone_hash=?",(ph,)); conn.commit()
+            return jsonify(error="Неверный код. Осталось попыток: "+str(4-int(row["attempts"]))),400
+        conn.execute("INSERT OR IGNORE INTO city_users(phone_hash,created_at) VALUES(?,?)",(ph,datetime.now(timezone.utc).isoformat()))
+        uid=conn.execute("SELECT id FROM city_users WHERE phone_hash=?",(ph,)).fetchone()["id"]
+        conn.execute("DELETE FROM city_otp WHERE phone_hash=?",(ph,)); conn.commit()
+        token=URLSafeTimedSerializer(_secret(),salt="city-phone-auth").dumps({"uid":int(uid)})
+        response=jsonify(ok=True,message="Номер подтверждён.")
+        response.set_cookie("city_auth",token,max_age=2592000,httponly=True,secure=True,samesite="Lax",path="/city")
+        return response
+    finally: conn.close()
+
+@city_bp.get("/city/api/auth/me")
+def city_auth_me():
+    uid=_auth_uid()
+    if not uid: return jsonify(authenticated=False)
+    conn=_db()
+    try: ok=bool(conn.execute("SELECT 1 FROM city_users WHERE id=?",(uid,)).fetchone())
+    finally: conn.close()
+    return jsonify(authenticated=ok)
+
+@city_bp.get("/city/api/polls")
+def city_polls():
+    uid=_auth_uid(); conn=_db()
+    try:
+        out=[]
+        for p in conn.execute("SELECT * FROM city_polls WHERE active=1 ORDER BY id DESC"):
+            opts=json.loads(p["options_json"]); counts=[0]*len(opts)
+            for row in conn.execute("SELECT option_index,COUNT(*) n FROM city_poll_votes WHERE poll_id=? GROUP BY option_index",(p["id"],)):
+                if 0<=row["option_index"]<len(counts): counts[row["option_index"]]=row["n"]
+            voted=bool(uid and conn.execute("SELECT 1 FROM city_poll_votes WHERE poll_id=? AND user_id=?",(p["id"],uid)).fetchone())
+            out.append({"id":p["id"],"question":p["question"],"options":opts,"counts":counts,"total":sum(counts),"voted":voted})
+        return jsonify(out)
+    finally: conn.close()
+
+@city_bp.post("/city/api/polls/<int:poll_id>/vote")
+def city_poll_vote(poll_id):
+    if request.headers.get("X-City-Request")!="1": return jsonify(error="Некорректный запрос"),400
+    uid,error=_require_auth()
+    if error: return error
+    option=(request.get_json(silent=True) or {}).get("option")
+    if not isinstance(option,int): return jsonify(error="Выберите вариант ответа."),400
+    conn=_db()
+    try:
+        p=conn.execute("SELECT * FROM city_polls WHERE id=? AND active=1",(poll_id,)).fetchone()
+        if not p: return jsonify(error="Опрос не найден или уже закрыт."),404
+        if option<0 or option>=len(json.loads(p["options_json"])): return jsonify(error="Такого варианта ответа нет."),400
+        try: conn.execute("INSERT INTO city_poll_votes(poll_id,user_id,option_index,created_at) VALUES(?,?,?,?)",(poll_id,uid,option,datetime.now(timezone.utc).isoformat())); conn.commit()
+        except Exception: return jsonify(error="Вы уже голосовали в этом опросе."),409
+        return jsonify(ok=True)
+    finally: conn.close()
+
 @city_bp.get("/city/api/reports")
 def city_reports():
-    return jsonify(_all())
+    rows=_all(); conn=_db()
+    try:
+        for row in rows:
+            extra=conn.execute("SELECT COUNT(*) n FROM city_votes WHERE report_id=?",(row["id"],)).fetchone()["n"]
+            row["votes"]=int(row.get("votes",0))+int(extra)
+    finally: conn.close()
+    return jsonify(rows)
 
 @city_bp.post("/city/api/reports")
 def city_add_report():
     title=(request.form.get("title") or "").strip()
     body=(request.form.get("text") or "").strip()
     address=(request.form.get("address") or "").strip()
+    if request.headers.get("X-City-Request")!="1": return jsonify(error="Некорректный запрос"),400
+    uid,error=_require_auth()
+    if error: return error
     if not title or not body or not address:
         return jsonify(error="Заполните заголовок, описание и адрес"),400
     cat, priority=classify(title+" "+body)
@@ -120,22 +277,30 @@ def city_add_report():
     except: lng=None
     conn=_db()
     try:
-        cur=conn.execute("INSERT INTO city_reports(title,text,category,district,address,lat,lng,created_at,photo,priority) VALUES(?,?,?,?,?,?,?,?,?,?)",
-          (title,body,cat,request.form.get("district",""),address,lat,lng,datetime.now(timezone.utc).isoformat(),photo,priority))
+        since=(datetime.now(timezone.utc)-__import__("datetime").timedelta(days=1)).isoformat()
+        recent=conn.execute("SELECT COUNT(*) FROM city_reports WHERE user_id=? AND created_at>=?",(uid,since)).fetchone()[0]
+        if recent>=2: return jsonify(error="Лимит: не более двух новых обращений за 24 часа."),429
+        cur=conn.execute("INSERT INTO city_reports(title,text,category,district,address,lat,lng,created_at,photo,priority,user_id) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+          (title,body,cat,request.form.get("district",""),address,lat,lng,datetime.now(timezone.utc).isoformat(),photo,priority,uid))
         conn.commit(); rid=cur.lastrowid
     finally: conn.close()
     return jsonify(ok=True,id=rid,category=cat,priority=priority),201
 
 @city_bp.post("/city/api/vote/<int:rid>")
 def city_vote(rid):
+    if request.headers.get("X-City-Request")!="1": return jsonify(error="Некорректный запрос"),400
+    uid,error=_require_auth()
+    if error: return error
     conn=_db()
     try:
-        if rid<=len(SEED):
-            SEED[rid-1]["votes"]+=1
-            return jsonify(ok=True,votes=SEED[rid-1]["votes"])
-        cur=conn.execute("UPDATE city_reports SET votes=votes+1 WHERE id=?",(rid-len(SEED),))
+        if rid<=0 or (rid>len(SEED) and not conn.execute("SELECT 1 FROM city_reports WHERE id=?",(rid-len(SEED),)).fetchone()):
+            return jsonify(ok=False,error="Обращение не найдено"),404
+        try:
+            conn.execute("INSERT INTO city_votes(report_id,user_id,created_at) VALUES(?,?,?)",(rid,uid,datetime.now(timezone.utc).isoformat()))
+        except Exception:
+            return jsonify(ok=False,error="Вы уже поддержали это обращение."),409
         conn.commit()
-        if not cur.rowcount:return jsonify(ok=False,error="Обращение не найдено"),404
-        n=conn.execute("SELECT votes FROM city_reports WHERE id=?",(rid-len(SEED),)).fetchone()["votes"]
+        base=SEED[rid-1]["votes"] if rid<=len(SEED) else int(conn.execute("SELECT votes FROM city_reports WHERE id=?",(rid-len(SEED),)).fetchone()["votes"] or 0)
+        n=base+conn.execute("SELECT COUNT(*) FROM city_votes WHERE report_id=?",(rid,)).fetchone()[0]
         return jsonify(ok=True,votes=n)
     finally: conn.close()
