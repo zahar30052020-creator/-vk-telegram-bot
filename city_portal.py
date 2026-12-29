@@ -77,6 +77,7 @@ load();
 
 let isAuthed=false;
 let adminKey='';
+document.getElementById('adminKey').onchange=()=>{adminKey=document.getElementById('adminKey').value.trim();loadPolls()};
 async function checkAuth(){
  try{
   const r=await fetch('/city/api/auth/me'); const j=await r.json(); isAuthed=!!j.authenticated;
