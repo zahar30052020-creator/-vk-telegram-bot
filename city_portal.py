@@ -189,10 +189,8 @@ def city_send_code():
     if request.headers.get("X-City-Request")!="1": return jsonify(error="Некорректный запрос"),400
     phone=_normalize_phone((request.get_json(silent=True) or {}).get("phone",""))
     if not phone: return jsonify(error="Введите российский номер в формате +7 900 000-00-00"),400
-    ph=_phone_hash(phone); ip_hash=_phone_hash(request.remote_addr or "unknown"); now=time.time(); conn=_db()
+    ph=_phone_hash(phone); route=request.access_route; client_ip=(route[-1] if route else request.remote_addr) or "unknown"; ip_hash=_phone_hash(client_ip); now=time.time(); conn=_db()
     try:
-        if conn.execute("SELECT 1 FROM city_users WHERE phone_hash=?",(ph,)).fetchone():
-            return jsonify(error="Этот номер уже подтверждён. Обновите страницу или продолжайте работу."),409
         old=conn.execute("SELECT last_sent FROM city_otp WHERE phone_hash=?",(ph,)).fetchone()
         if old and now-float(old["last_sent"])<60: return jsonify(error="Повторно запросить код можно через минуту."),429
         if conn.execute("SELECT COUNT(*) FROM city_sms_log WHERE phone_hash=? AND created_at>?",(ph,now-86400)).fetchone()[0]>=5:
