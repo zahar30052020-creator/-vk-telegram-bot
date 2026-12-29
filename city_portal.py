@@ -53,7 +53,7 @@ PAGE = r"""
 <div class="cityline"><div class="wrap citylineInner"><div><b>Мордовия. Саранск. Наш город.</b><br><span>Городская среда — дело каждого</span><div style="font-size:9px;color:#8a8b7e;margin-top:4px">Фото собора: Hannerdy · Wikimedia Commons · CC BY-SA 4.0</div></div><div class="motifs">✳ ◇ ✳ ◇ ✳</div></div></div>
 <section class="section" id="mapSection"><div class="wrap"><div class="sectionHead"><div><h2>Проблемы на карте</h2><div class="sub">География обращений по районам Саранска</div></div><span class="status">● ДЕМО-ДАННЫЕ</span></div><div class="grid"><div class="panel"><div class="filters" id="filters"><button class="chip active" data-cat="Все">Все проблемы</button><button class="chip" data-cat="Дороги и тротуары">Дороги</button><button class="chip" data-cat="ЖКХ и отопление">ЖКХ</button><button class="chip" data-cat="Мусор и уборка">Мусор</button><button class="chip" data-cat="Освещение">Освещение</button><button class="chip" data-cat="Транспорт">Транспорт</button></div><div id="map"></div></div><div class="panel" id="topProblems"><h3 style="margin:2px 0 4px">Что беспокоит город</h3><div class="sub">По числу обращений и поддержке жителей</div><div id="ranking" style="margin-top:12px"></div><p class="notice">Рейтинг демонстрационный. В рабочей версии он будет строиться по реальным обращениям с защитой от накрутки.</p></div></div></div></section>
 <section class="section" id="reports" style="padding-top:0"><div class="wrap"><div class="sectionHead"><div><h2>Последние обращения</h2><div class="sub">Сообщения жителей, сгруппированные по темам</div></div></div><div class="panel" id="list"></div></div></section>
-<section class="section" id="polls"><div class="wrap"><div class="sectionHead"><div><h2>Голос города</h2><div class="sub">Выбираем, какие изменения важнее для Саранска. Один подтверждённый номер — один голос в каждом опросе.</div></div></div><div id="pollList" class="grid" style="grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr))"><div class="panel">Загружаем опросы…</div></div><p class="notice" style="margin-top:12px">Результаты отображаются после голосования. Номер телефона не публикуется.</p></div></section>
+<section class="section" id="polls"><div class="wrap"><div class="sectionHead"><div><h2>Голос города</h2><div class="sub">Выбираем, какие изменения важнее для Саранска. Один подтверждённый номер — один голос в каждом опросе.</div></div></div><div id="pollList" class="grid" style="grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr))"><div class="panel">Загружаем опросы…</div></div><details class="panel" style="margin-top:16px"><summary style="cursor:pointer;font-weight:800;color:#315b45">Панель организатора — создать голосование</summary><div class="formGrid" style="margin-top:14px"><div class="field full"><label>Ключ администратора</label><input id="adminKey" type="password" autocomplete="off" placeholder="Ключ из настроек портала"></div><div class="field full"><label>Вопрос</label><input id="pollQuestion" maxlength="160" placeholder="Например, какой парк благоустроить первым?"></div><div class="field full"><label>Варианты ответа — каждый с новой строки</label><textarea id="pollOptions" rows="4" placeholder="Парк Победы&#10;Парк Пролетарский&#10;Сквер у ДК"></textarea></div><div class="field full"><button class="btn" type="button" id="createPollBtn">Опубликовать голосование</button></div></div><p class="notice">Ключ не отображается посетителям и не сохраняется в браузере после закрытия страницы.</p></details><p class="notice" style="margin-top:12px">Результаты отображаются после голосования. Номер телефона не публикуется.</p></div></section>
 <section class="section" id="send"><div class="wrap"><div class="sectionHead"><div><h2>Сообщить о проблеме</h2><div class="sub">Опишите ситуацию, укажите место и приложите фотографию</div></div></div><div class="panel"><div id="authBox" style="background:#f1f4ec;border:1px solid #dce1d8;padding:16px;margin-bottom:18px;border-radius:4px"><h3 style="margin:0 0 7px">Подтвердите номер телефона</h3><p class="notice" style="margin:0 0 12px">Это защищает портал от автоматического спама и повторных голосов. Номер не будет виден другим посетителям.</p><label style="display:flex;gap:9px;align-items:flex-start;font-size:11px;line-height:1.5;margin:0 0 13px"><input id="phoneConsent" type="checkbox" style="width:auto;margin:2px 0"> Согласен на обработку номера для подтверждения телефона, защиты от спама и учёта голосов. Номер не публикуется.</label><div class="formGrid"><div class="field"><label>Номер телефона</label><input id="authPhone" type="tel" inputmode="tel" autocomplete="tel" placeholder="+7 900 000-00-00" maxlength="20"></div><div class="field" style="justify-content:end"><button class="btn" type="button" id="sendCodeBtn">Получить SMS-код</button></div><div class="field"><label>Код из SMS</label><input id="authCode" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="6 цифр"></div><div class="field" style="justify-content:end"><button class="btn" type="button" id="verifyCodeBtn" style="background:#315b45">Подтвердить номер</button></div></div><div id="authStatus" class="notice" style="margin-top:10px">Пока номер не подтверждён, отправка обращений и голосование недоступны.</div></div><form id="reportForm"><div class="formGrid"><div class="field"><label>Кратко: что случилось?</label><input name="title" required maxlength="100" placeholder="Например, не горят фонари"></div><div class="field"><label>Район</label><select name="district"><option>Центральный</option><option>Юго-Западный</option><option>Северо-Восточный</option><option>Химмаш</option><option>Светотехстрой</option><option>Другой район</option></select></div><div class="field full"><label>Подробности</label><textarea name="text" required maxlength="1500" placeholder="Что произошло? Как давно? Кому это мешает?"></textarea></div><div class="field"><label>Адрес или ориентир</label><input name="address" required placeholder="Улица, дом, ориентир"></div><div class="field"><label>Категория (можно оставить автоопределение)</label><select name="category"><option value="">Определить автоматически</option><option>Дороги и тротуары</option><option>ЖКХ и отопление</option><option>Мусор и уборка</option><option>Освещение</option><option>Транспорт</option><option>Дворы и благоустройство</option><option>Другое</option></select></div><div class="field"><label>Фото (необязательно)</label><input name="photo" type="file" accept="image/jpeg,image/png,image/webp"></div><div class="field full"><label>Местоположение <span style="font-weight:500;color:#718096">(необязательно)</span></label><div style="display:flex;gap:9px;flex-wrap:wrap"><button class="btn" type="button" id="locateBtn" style="background:#eaf0ff;color:#2457e6">◎ Определить автоматически</button><button class="chip" type="button" id="clearLoc">Убрать метку</button></div><div id="locStatus" class="notice" style="margin-top:5px">Можно отправить обращение только с адресом — геолокация не обязательна.</div><input type="hidden" name="lat"><input type="hidden" name="lng"></div><div class="field full"><label style="display:flex;gap:9px;align-items:flex-start;font-weight:500"><input type="checkbox" required style="width:auto;margin:2px 0"> Подтверждаю, что в сообщении нет чужих персональных данных и согласен на публикацию обращения после проверки.</label></div></div><div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin-top:16px"><button class="btn" type="submit">Отправить обращение</button><span class="notice">Пока это демонстрационный прототип: не направляет жалобы в администрацию и не является официальным государственным сервисом.</span></div></form></div></div></section>
 <footer class="footer"><div class="wrap">«Город на контроле» — независимый демонстрационный городской портал. Не является сайтом администрации Саранска или государственным сервисом.</div></footer><div class="toast" id="toast"></div>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script><script>
@@ -76,6 +76,7 @@ document.getElementById('reportForm').onsubmit=async e=>{e.preventDefault();if(!
 load();
 
 let isAuthed=false;
+let adminKey='';
 async function checkAuth(){
  try{
   const r=await fetch('/city/api/auth/me'); const j=await r.json(); isAuthed=!!j.authenticated;
@@ -94,13 +95,24 @@ async function loadPolls(){
  try{
   const r=await fetch('/city/api/polls');const polls=await r.json();const el=document.getElementById('pollList');
   if(!polls.length){el.innerHTML='<div class="panel">Сейчас активных голосований нет.</div>';return}
-  el.innerHTML=polls.map(p=>'<div class="panel"><div class="eyebrow" style="color:#a83d35">ОПРОС ЖИТЕЛЕЙ</div><h3 style="margin:10px 0 14px;font:500 22px Georgia;color:#1b3c30">'+esc(p.question)+'</h3>'+p.options.map((o,i)=>'<button class="chip" style="display:block;width:100%;text-align:left;margin:7px 0;padding:12px" '+(p.voted?'disabled':'onclick="pollVote('+p.id+','+i+')"')+'>'+esc(o)+(p.voted?'<span style="float:right">'+(p.total?Math.round(p.counts[i]*100/p.total):0)+'% · '+p.counts[i]+'</span>':'')+'</button>').join('')+'<div class="notice" style="margin-top:10px">'+(p.voted?'Ваш голос учтён · '+p.total+' голосов':(isAuthed?'Выберите вариант — изменить голос после отправки нельзя.':'Подтвердите телефон, чтобы проголосовать.'))+'</div></div>').join('');
+  el.innerHTML=polls.map(p=>'<div class="panel"><div class="eyebrow" style="color:#a83d35">ОПРОС ЖИТЕЛЕЙ</div><h3 style="margin:10px 0 14px;font:500 22px Georgia;color:#1b3c30">'+esc(p.question)+'</h3>'+p.options.map((o,i)=>'<button class="chip" style="display:block;width:100%;text-align:left;margin:7px 0;padding:12px" '+(p.voted?'disabled':'onclick="pollVote('+p.id+','+i+')"')+'>'+esc(o)+(p.voted?'<span style="float:right">'+(p.total?Math.round(p.counts[i]*100/p.total):0)+'% · '+p.counts[i]+'</span>':'')+'</button>').join('')+'<div class="notice" style="margin-top:10px">'+(p.voted?'Ваш голос учтён · '+p.total+' голосов':(isAuthed?'Выберите вариант — изменить голос после отправки нельзя.':'Подтвердите телефон, чтобы проголосовать.'))+'</div>'+(adminKey?'<button class="chip" style="margin-top:10px" onclick="closePoll('+p.id+')">Завершить опрос</button>':'')+'</div>').join('');
  }catch(e){document.getElementById('pollList').innerHTML='<div class="panel">Не удалось загрузить опросы.</div>'}
 }
 async function pollVote(id,option){
  if(!isAuthed){document.getElementById('authBox').scrollIntoView({behavior:'smooth'});toast('Подтвердите телефон, чтобы проголосовать');return}
  try{const r=await fetch('/city/api/polls/'+id+'/vote',{method:'POST',headers:{'Content-Type':'application/json','X-City-Request':'1'},body:JSON.stringify({option})});const j=await r.json();if(!r.ok)throw Error(j.error||'Голос не принят');await loadPolls();toast('Ваш голос учтён')}catch(e){toast(e.message)}
 }
+
+document.getElementById('createPollBtn').onclick=async()=>{
+ adminKey=document.getElementById('adminKey').value.trim();
+ const question=document.getElementById('pollQuestion').value.trim();
+ const options=document.getElementById('pollOptions').value.split(/\\r?\\n/).map(x=>x.trim()).filter(Boolean);
+ try{const r=await fetch('/city/api/admin/polls',{method:'POST',headers:{'Content-Type':'application/json','X-City-Admin-Key':adminKey},body:JSON.stringify({question,options})});const j=await r.json();if(!r.ok)throw Error(j.error||'Не удалось создать опрос');document.getElementById('pollQuestion').value='';document.getElementById('pollOptions').value='';await loadPolls();toast('Голосование опубликовано')}catch(e){toast(e.message)}
+};
+async function closePoll(id){
+ try{const r=await fetch('/city/api/admin/polls/'+id+'/close',{method:'POST',headers:{'X-City-Admin-Key':adminKey}});const j=await r.json();if(!r.ok)throw Error(j.error||'Не удалось завершить опрос');await loadPolls();toast('Опрос завершён')}catch(e){toast(e.message)}
+}
+
 checkAuth().then(()=>loadPolls());
 
 </script></body></html>
@@ -266,6 +278,40 @@ def city_auth_me():
     try: ok=bool(conn.execute("SELECT 1 FROM city_users WHERE id=?",(uid,)).fetchone())
     finally: conn.close()
     return jsonify(authenticated=ok)
+
+
+def _is_city_admin():
+    supplied=request.headers.get("X-City-Admin-Key","")
+    expected=os.environ.get("CITY_ADMIN_KEY","")
+    return bool(expected and supplied and hmac.compare_digest(supplied,expected))
+
+@city_bp.post("/city/api/admin/polls")
+def city_admin_create_poll():
+    if not _is_city_admin(): return jsonify(error="Неверный ключ администратора."),403
+    payload=request.get_json(silent=True) or {}; question=(payload.get("question") or "").strip()
+    options=payload.get("options")
+    if len(question)<8 or len(question)>160: return jsonify(error="Вопрос должен содержать от 8 до 160 символов."),400
+    if not isinstance(options,list): return jsonify(error="Добавьте варианты ответа."),400
+    options=[str(x).strip() for x in options if str(x).strip()]
+    if len(options)<2 or len(options)>8 or any(len(x)>70 for x in options) or len(set(x.casefold() for x in options))!=len(options):
+        return jsonify(error="Нужно от 2 до 8 разных вариантов, каждый не длиннее 70 символов."),400
+    conn=_db()
+    try:
+        conn.execute("INSERT INTO city_polls(question,options_json,active,created_at) VALUES(?,?,1,?)",(question,json.dumps(options,ensure_ascii=False),datetime.now(timezone.utc).isoformat()))
+        conn.commit()
+        return jsonify(ok=True)
+    finally: conn.close()
+
+@city_bp.post("/city/api/admin/polls/<int:poll_id>/close")
+def city_admin_close_poll(poll_id):
+    if not _is_city_admin(): return jsonify(error="Неверный ключ администратора."),403
+    conn=_db()
+    try:
+        cur=conn.execute("UPDATE city_polls SET active=0 WHERE id=? AND active=1",(poll_id,))
+        conn.commit()
+        if not cur.rowcount: return jsonify(error="Активный опрос не найден."),404
+        return jsonify(ok=True)
+    finally: conn.close()
 
 @city_bp.get("/city/api/polls")
 def city_polls():
