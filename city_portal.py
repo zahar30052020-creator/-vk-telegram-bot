@@ -3,6 +3,8 @@ from datetime import datetime, timezone
 from flask import Blueprint, request, jsonify, render_template_string, current_app
 import hashlib, hmac, secrets, time, urllib.parse, urllib.request
 from itsdangerous import URLSafeTimedSerializer, BadSignature, SignatureExpired
+import psycopg2
+from psycopg2.extras import DictCursor
 
 city_bp = Blueprint("city_portal", __name__)
 
@@ -104,21 +106,46 @@ checkAuth().then(()=>loadPolls());
 </script></body></html>
 """
 
+class CityPostgresConnection:
+    def __init__(self,url):
+        self.raw=psycopg2.connect(url,cursor_factory=DictCursor)
+    def execute(self,sql,params=None):
+        statement=sql.strip()
+        if statement.upper().startswith("INSERT OR IGNORE"):
+            statement=re.sub(r"^INSERT OR IGNORE","INSERT",statement,flags=re.I).rstrip(";")+" ON CONFLICT DO NOTHING"
+        statement=statement.replace("?","%s")
+        cur=self.raw.cursor(); cur.execute(statement,params or ())
+        return cur
+    def commit(self): self.raw.commit()
+    def close(self): self.raw.close()
+
 def _db():
     import sqlite3
-    conn=sqlite3.connect(os.environ.get("CITY_DB_PATH","/tmp/city_portal.sqlite3"))
-    conn.row_factory=sqlite3.Row
-    conn.execute("""CREATE TABLE IF NOT EXISTS city_reports(
-      id INTEGER PRIMARY KEY AUTOINCREMENT,title TEXT,text TEXT,category TEXT,district TEXT,address TEXT,
-      lat REAL,lng REAL,votes INTEGER DEFAULT 0,status TEXT DEFAULT 'Новая',created_at TEXT,photo TEXT,priority TEXT)""")
-    cols={r[1] for r in conn.execute("PRAGMA table_info(city_reports)")}
-    if "user_id" not in cols: conn.execute("ALTER TABLE city_reports ADD COLUMN user_id INTEGER")
-    conn.execute("CREATE TABLE IF NOT EXISTS city_users(id INTEGER PRIMARY KEY AUTOINCREMENT,phone_hash TEXT UNIQUE NOT NULL,created_at TEXT NOT NULL)")
-    conn.execute("CREATE TABLE IF NOT EXISTS city_otp(phone_hash TEXT PRIMARY KEY,code_hash TEXT NOT NULL,expires_at REAL NOT NULL,attempts INTEGER DEFAULT 0,last_sent REAL NOT NULL)")
-    conn.execute("CREATE TABLE IF NOT EXISTS city_sms_log(id INTEGER PRIMARY KEY AUTOINCREMENT,phone_hash TEXT NOT NULL,ip_hash TEXT NOT NULL,created_at REAL NOT NULL)")
-    conn.execute("CREATE TABLE IF NOT EXISTS city_votes(id INTEGER PRIMARY KEY AUTOINCREMENT,report_id INTEGER NOT NULL,user_id INTEGER NOT NULL,created_at TEXT NOT NULL,UNIQUE(report_id,user_id))")
-    conn.execute("CREATE TABLE IF NOT EXISTS city_polls(id INTEGER PRIMARY KEY AUTOINCREMENT,question TEXT NOT NULL,options_json TEXT NOT NULL,active INTEGER DEFAULT 1,created_at TEXT NOT NULL)")
-    conn.execute("CREATE TABLE IF NOT EXISTS city_poll_votes(id INTEGER PRIMARY KEY AUTOINCREMENT,poll_id INTEGER NOT NULL,user_id INTEGER NOT NULL,option_index INTEGER NOT NULL,created_at TEXT NOT NULL,UNIQUE(poll_id,user_id))")
+    database_url=os.environ.get("DATABASE_URL","").strip()
+    use_pg=bool(database_url)
+    if use_pg:
+        conn=CityPostgresConnection(database_url)
+        conn.execute("""CREATE TABLE IF NOT EXISTS city_reports(
+          id BIGSERIAL PRIMARY KEY,title TEXT,text TEXT,category TEXT,district TEXT,address TEXT,
+          lat DOUBLE PRECISION,lng DOUBLE PRECISION,votes INTEGER DEFAULT 0,status TEXT DEFAULT 'Новая',
+          created_at TEXT,photo TEXT,priority TEXT,user_id BIGINT)""")
+        conn.execute("ALTER TABLE city_reports ADD COLUMN IF NOT EXISTS user_id BIGINT")
+        id_type="BIGSERIAL"
+    else:
+        conn=sqlite3.connect(os.environ.get("CITY_DB_PATH","/tmp/city_portal.sqlite3"))
+        conn.row_factory=sqlite3.Row
+        conn.execute("""CREATE TABLE IF NOT EXISTS city_reports(
+          id INTEGER PRIMARY KEY AUTOINCREMENT,title TEXT,text TEXT,category TEXT,district TEXT,address TEXT,
+          lat REAL,lng REAL,votes INTEGER DEFAULT 0,status TEXT DEFAULT 'Новая',created_at TEXT,photo TEXT,priority TEXT)""")
+        cols={r[1] for r in conn.execute("PRAGMA table_info(city_reports)")}
+        if "user_id" not in cols: conn.execute("ALTER TABLE city_reports ADD COLUMN user_id INTEGER")
+        id_type="INTEGER PRIMARY KEY AUTOINCREMENT"
+    conn.execute("CREATE TABLE IF NOT EXISTS city_users(id "+id_type+",phone_hash TEXT UNIQUE NOT NULL,created_at TEXT NOT NULL)")
+    conn.execute("CREATE TABLE IF NOT EXISTS city_otp(phone_hash TEXT PRIMARY KEY,code_hash TEXT NOT NULL,expires_at DOUBLE PRECISION NOT NULL,attempts INTEGER DEFAULT 0,last_sent DOUBLE PRECISION NOT NULL)" if use_pg else "CREATE TABLE IF NOT EXISTS city_otp(phone_hash TEXT PRIMARY KEY,code_hash TEXT NOT NULL,expires_at REAL NOT NULL,attempts INTEGER DEFAULT 0,last_sent REAL NOT NULL)")
+    conn.execute("CREATE TABLE IF NOT EXISTS city_sms_log(id "+id_type+",phone_hash TEXT NOT NULL,ip_hash TEXT NOT NULL,created_at DOUBLE PRECISION NOT NULL)" if use_pg else "CREATE TABLE IF NOT EXISTS city_sms_log(id "+id_type+",phone_hash TEXT NOT NULL,ip_hash TEXT NOT NULL,created_at REAL NOT NULL)")
+    conn.execute("CREATE TABLE IF NOT EXISTS city_votes(id "+id_type+",report_id BIGINT NOT NULL,user_id BIGINT NOT NULL,created_at TEXT NOT NULL,UNIQUE(report_id,user_id))")
+    conn.execute("CREATE TABLE IF NOT EXISTS city_polls(id "+id_type+",question TEXT NOT NULL,options_json TEXT NOT NULL,active INTEGER DEFAULT 1,created_at TEXT NOT NULL)")
+    conn.execute("CREATE TABLE IF NOT EXISTS city_poll_votes(id "+id_type+",poll_id BIGINT NOT NULL,user_id BIGINT NOT NULL,option_index INTEGER NOT NULL,created_at TEXT NOT NULL,UNIQUE(poll_id,user_id))")
     if conn.execute("SELECT COUNT(*) FROM city_polls").fetchone()[0] == 0:
         conn.execute("INSERT INTO city_polls(question,options_json,active,created_at) VALUES(?,?,1,?)",
           ("Что в Саранске нужно улучшить в первую очередь?",json.dumps(["Дороги и тротуары","Освещение улиц","Парки и скверы","Общественный транспорт"],ensure_ascii=False),datetime.now(timezone.utc).isoformat()))
@@ -308,9 +335,14 @@ def city_add_report():
         since=(datetime.now(timezone.utc)-__import__("datetime").timedelta(days=1)).isoformat()
         recent=conn.execute("SELECT COUNT(*) FROM city_reports WHERE user_id=? AND created_at>=?",(uid,since)).fetchone()[0]
         if recent>=2: return jsonify(error="Лимит: не более двух новых обращений за 24 часа."),429
-        cur=conn.execute("INSERT INTO city_reports(title,text,category,district,address,lat,lng,created_at,photo,priority,user_id) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
-          (title,body,cat,request.form.get("district",""),address,lat,lng,datetime.now(timezone.utc).isoformat(),photo,priority,uid))
-        conn.commit(); rid=cur.lastrowid
+        insert_sql="INSERT INTO city_reports(title,text,category,district,address,lat,lng,created_at,photo,priority,user_id) VALUES(?,?,?,?,?,?,?,?,?,?,?)"
+        if os.environ.get("DATABASE_URL","").strip():
+            cur=conn.execute(insert_sql+" RETURNING id",(title,body,cat,request.form.get("district",""),address,lat,lng,datetime.now(timezone.utc).isoformat(),photo,priority,uid))
+            rid=cur.fetchone()[0]
+        else:
+            cur=conn.execute(insert_sql,(title,body,cat,request.form.get("district",""),address,lat,lng,datetime.now(timezone.utc).isoformat(),photo,priority,uid))
+            rid=cur.lastrowid
+        conn.commit()
     finally: conn.close()
     return jsonify(ok=True,id=rid,category=cat,priority=priority),201
 
