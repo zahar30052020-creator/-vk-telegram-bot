@@ -106,7 +106,7 @@ async function pollVote(id,option){
 document.getElementById('createPollBtn').onclick=async()=>{
  adminKey=document.getElementById('adminKey').value.trim();
  const question=document.getElementById('pollQuestion').value.trim();
- const options=document.getElementById('pollOptions').value.split(/\\r?\\n/).map(x=>x.trim()).filter(Boolean);
+ const options=document.getElementById('pollOptions').value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean);
  try{const r=await fetch('/city/api/admin/polls',{method:'POST',headers:{'Content-Type':'application/json','X-City-Admin-Key':adminKey},body:JSON.stringify({question,options})});const j=await r.json();if(!r.ok)throw Error(j.error||'Не удалось создать опрос');document.getElementById('pollQuestion').value='';document.getElementById('pollOptions').value='';await loadPolls();toast('Голосование опубликовано')}catch(e){toast(e.message)}
 };
 async function closePoll(id){
